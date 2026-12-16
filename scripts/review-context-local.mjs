@@ -5,13 +5,15 @@ import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {PgProjectStore} from '../apps/api/dist/project-store.js';
 import {registerProjectRoutes} from '../apps/api/dist/project-routes.js';
+import {registerTeachingRoutes} from '../apps/api/dist/teaching/routes.js';
+import {watchLocalPage} from './local-browser-checks.mjs';
 import {registerPracticeRoutes} from '../apps/api/dist/practice/routes.js';
 import {loadConfig} from '../apps/api/dist/config.js';
 import {loadEmbeddingConfig,saveText,indexDocument} from '../apps/api/dist/rag/service.js';
 import {listEmbeddingActivities} from '../apps/api/dist/rag/activity.js';
 
 // Existing config is used by the program, never printed, copied or reported.
-// Every record belongs to newly generated REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b accounts. No cleanup deletes.
+// Every record belongs to newly generated synthetic accounts. No cleanup deletes.
 const require=createRequire(new URL('../apps/api/package.json',import.meta.url));require('dotenv').config();
 const local=value=>['127.0.0.1','localhost','[::1]'].includes(new URL(value).hostname);
 const settings=loadConfig(),embedding=loadEmbeddingConfig();
@@ -20,10 +22,11 @@ const send=globalThis.fetch;globalThis.fetch=(input,init)=>{if(!local(input inst
 const {Pool}=require('pg'),Fastify=require('fastify');const pool=new Pool({connectionString:settings.DATABASE_URL,connectionTimeoutMillis:3000});
 const store=new PgProjectStore(pool),app=Fastify({logger:false});
 const output=new URL(`../.runtime/review-context-local-${randomUUID()}/`,import.meta.url);await mkdir(output,{recursive:true});
-const report={scope:'real_local_database_embedding_http_browser_with_chat_fixture',realModel:false,REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3bRecords:true,checks:[],startedAt:new Date().toISOString()};
+const report={scope:'real_local_database_embedding_http_browser_with_chat_fixture',realModel:false,syntheticRecords:true,checks:[],startedAt:new Date().toISOString()};
 let stage='setup',owner,foreign,root,version,modelCalls=0,modelHook=null,captured,browser,releaseModel,abortTransport;
 const ai={baseUrl:'https://example.invalid',apiKey:'fixture-only',model:'controlled-fixture',timeoutMs:1000};
 await registerProjectRoutes(app,store);
+await registerTeachingRoutes(app,store,pool);
 await registerPracticeRoutes(app,store,pool,ai,{embedding,complete:async(_config,messages)=>{modelCalls++;captured=JSON.parse(messages[1].content);if(modelHook)await modelHook();return '合成审查建议：请人工核对审批边界；未执行代码。';}});
 app.get('/health',async()=>({status:'ok',service:'gongxu-api'}));app.get('/ready',async()=>({status:'ready'}));app.get('/ai/status',async()=>({configured:false}));
 app.get('/knowledge/activity',async()=>({activities:owner?listEmbeddingActivities(owner.id):[]}));
@@ -74,10 +77,19 @@ try{
  });
  await check('real_desktop_displays_historical_requirement_and_actual_source_text',async()=>{
   const {chromium}=await import('playwright');browser=await chromium.launch({headless:true,channel:process.platform==='win32'?'msedge':undefined});const context=await browser.newContext({viewport:{width:1536,height:960},reducedMotion:'reduce'});
-  await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);const page=await context.newPage();page.setDefaultTimeout(12000);let errors=0;page.on('pageerror',()=>errors++);
+  await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);const page=await context.newPage();page.setDefaultTimeout(12000);const verifyPage=watchLocalPage(page);
   await page.route('**/*',async route=>{const url=new URL(route.request().url());if(url.origin!=='http://127.0.0.1:5173')return route.abort();if(!url.pathname.startsWith('/api/'))return route.continue();const response=await route.fetch({url:address+url.pathname.slice(4)+url.search,maxRedirects:0});await route.fulfill({response});});
-  await page.goto(`http://127.0.0.1:5173${root}/reviews`);await page.locator('.run-link').last().click();const sources=page.getByRole('region',{name:'本次审查依据'});await sources.getByText(/依据为历史需求/).waitFor();await sources.getByText(/核对提交时的完整需求/).click();assert.ok((await sources.locator('.review-source-text').first().textContent()).includes('末尾验收：库存不足'));
-  await sources.locator('.review-source-list summary').first().click();await sources.scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);assert.equal(errors,0);
+  await page.goto(`http://127.0.0.1:5173${root}/reviews`);await page.getByRole('button',{name:'审查记录',exact:true}).click();
+  await page.getByRole('complementary',{name:'代码审查资料'}).locator('.run-link').last().click();
+  const sources=page.getByRole('region',{name:'本次审查依据'});
+  await sources.getByText(/依据为历史需求/).waitFor();
+  const full=sources.getByText(/核对提交时的完整需求/);
+  await full.click();
+  assert.equal(await full.locator('..').locator('pre').textContent(),requirement);
+  const excerpt=sources.locator('.review-source-list mark').first();
+  assert.equal(await excerpt.textContent(),firstReview.reviewContext.retrieval.sources[0].content);
+  await sources.getByText('片段标识与复制',{exact:true}).first().click();
+  await sources.scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);verifyPage();
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:fileURLToPath(new URL('review-source-desktop.png',output))});await context.close();
  });
  report.status='passed';

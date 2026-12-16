@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {growthAction, type GrowthData, type GrowthRecommendation} from './growth-model';
+import {NavigationIndicator} from './WorkspaceMotion';
 import { UiIcon, type IconName } from './UiIcon';
 
 type Project = {
@@ -17,7 +19,7 @@ type Props = {
   onCreate: () => void;
 };
 const tools: { title: string; detail: string; icon: IconName; route: string }[] = [
-  { title: 'AI 项目导师', detail: '梳理想法，确认需求', icon: 'spark', route: 'requirements' },
+  { title: 'AI 项目导师', detail: '编辑草稿，确认需求', icon: 'mentor', route: 'requirements' },
   { title: 'Agent 规划', detail: '检索、规划与人工审核', icon: 'agent', route: 'agent' },
   { title: 'RAG 知识库', detail: '查看专业资料与来源', icon: 'knowledge', route: '/knowledge' },
   { title: '代码审查', detail: '语法诊断与 AI 建议', icon: 'code', route: 'reviews' },
@@ -26,7 +28,19 @@ const tools: { title: string; detail: string; icon: IconName; route: string }[] 
 ];
 
 /** UI-only shortcuts; every action opens an existing route or project form. */
-export function WorkspaceTools({ projects, loading, unavailable = false, navigate, onCreate }: Props) {
+export function WorkspaceTools({ projects, loading, unavailable = false, navigate, onCreate, request }: Props & {
+  request: <T>(path: string, options?: RequestInit) => Promise<T>;
+}) {
+  const [recommendation, setRecommendation] = useState<GrowthRecommendation | null>(null);
+  useEffect(() => {
+    if (unavailable || loading || !projects.length) return;
+    const controller = new AbortController();
+    request<GrowthData>('/growth?scope=current', {signal: controller.signal}).then(data => {
+      if (!controller.signal.aborted) setRecommendation(data.recommendations.find(item => item.projectId && projects.some(project => project.id === item.projectId)) ?? null);
+    }).catch(() => { if (!controller.signal.aborted) setRecommendation(null); });
+    return () => controller.abort();
+  }, [projects, loading, unavailable, request]);
+  const action = !loading && !unavailable && recommendation && projects.some(project => project.id === recommendation.projectId) ? growthAction(recommendation) : null;
   const [selectedId, setSelectedId] = useState('');
   const targetId = projects.some((project) => project.id === selectedId) ? selectedId : projects[0]?.id || '';
   const archived = projects.filter((project) => project.status === 'archived').length;
@@ -35,7 +49,7 @@ export function WorkspaceTools({ projects, loading, unavailable = false, navigat
   ).length;
   return (
     <section className="workspace-tools" aria-label="实训工具与项目概况">
-      <div className="workspace-facts">
+      <div className="workspace-facts" data-surface="focus">
         <div>
           <span>实训项目</span>
           <strong>{loading || unavailable ? '—' : projects.length.toString().padStart(2, '0')}</strong>
@@ -46,25 +60,24 @@ export function WorkspaceTools({ projects, loading, unavailable = false, navigat
           <strong>
             {loading || unavailable ? '—' : (projects.length - archived).toString().padStart(2, '0')}
           </strong>
-          <small>持续推进你的想法</small>
+          <small>尚未归档</small>
         </div>
         <div>
           <span>最近 7 天更新</span>
           <strong>{loading || unavailable ? '—' : updated.toString().padStart(2, '0')}</strong>
           <small>依据项目更新时间</small>
         </div>
-        <button className="fact-action" onClick={() => navigate('/growth')}>
-          <span>学习成长</span>
-          <strong>
-            每一步，都算数 <UiIcon name="arrow" size={17} />
-          </strong>
-          <small>查看真实任务与实践记录</small>
-        </button>
+        <div className="fact-next">
+          <span>{action ? '建议下一步' : '实践记录'}</span>
+          <button className="fact-action" type="button" onClick={() => navigate(action?.path ?? '/growth')}>
+            {action ? recommendation?.text : '查看学习成长'} <UiIcon name="arrow" size={16}/>
+          </button>
+          {action && <a href="/growth" className="text-link" onClick={event => {if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {event.preventDefault();navigate('/growth');}}}>全部成长记录</a>}
+        </div>
       </div>
       <div className="tools-heading">
         <div>
-          <span className="eyebrow">YOUR ENGINEERING TOOLKIT</span>
-          <h2>从这里，推进下一步。</h2>
+          <h2>项目工具</h2>
         </div>
         <div className="tool-project-picker">
           <label htmlFor="tool-project">当前操作项目</label>
@@ -230,7 +243,7 @@ export function ProjectExplorer({
               </span>
               <span className="project-info">
                 <strong>{project.name}</strong>
-                <small>{project.description || '补充项目想法，开始你的需求分析'}</small>
+                <small>{project.description || '暂无项目简介'}</small>
               </span>
               <span className="project-date">
                 <UiIcon name="clock" size={12} />
@@ -281,6 +294,7 @@ export function ProjectNavigation({
   ];
   return (
     <div className="project-navigation" role="navigation" aria-label="项目内导航">
+      <NavigationIndicator axis="horizontal" active={path}/>
       {items.map((item) => {
         const target = `/projects/${projectId}${item.route ? `/${item.route}` : ''}`;
         return (

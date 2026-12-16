@@ -22,9 +22,17 @@ test('chunks retain page and source offsets and overlap without crossing pages',
   assert.equal(chunks.at(-1)?.page, 3);
 });
 
+test('UTF-16 boundaries never split a surrogate pair in page text or its overlap',()=>{
+  const text='x'.repeat(99)+'📘'+'y'.repeat(19)+'📗'+'z'.repeat(211);
+  for(const item of chunkPages([{page:4,text}],100,80)){
+    assert.equal(item.content,text.slice(item.startOffset,item.endOffset));
+    assert.equal(Buffer.from(item.content).toString('utf8'),item.content);
+  }
+});
+
 test('embedding client validates and orders service response', async () => {
   const send: typeof fetch = async () => new Response(JSON.stringify({ data: [{ index: 1, embedding: [2, 3] }, { index: 0, embedding: [1, 2] }] }), { status: 200 });
-  assert.deepEqual(await createEmbeddings(['a', 'b'], { apiKey: 'XXXXXX', baseUrl: 'https://example.test/v1', model: 'embed' }, send), [[1, 2], [2, 3]]);
+  assert.deepEqual(await createEmbeddings(['a', 'b'], { apiKey: 'secret', baseUrl: 'https://example.test/v1', model: 'embed' }, send), [[1, 2], [2, 3]]);
   await assert.rejects(createEmbeddings(['a'], { apiKey: '', baseUrl: '', model: '' }, send), /not configured/);
 });
 

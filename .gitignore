@@ -18,3 +18,21 @@ tmp/
 output/video/*.mp4
 # Generated review documents and recordings. Historical inputs live in docs/archive/.
 /output/
+
+# Local caches, test reports and private deployment material.
+__pycache__/
+*.py[cod]
+playwright-report/
+test-results/
+*.pem
+*.p12
+*.pfx
+*.key
+*.dump
+*.bak
+*.sql.gz
+*.sqlite
+*.sqlite3
+/backups/
+/_backup/
+/_audits/

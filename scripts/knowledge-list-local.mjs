@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import {loadConfig} from '../apps/api/dist/config.js';
 import {PgProjectStore} from '../apps/api/dist/project-store.js';
 import {registerProjectRoutes} from '../apps/api/dist/project-routes.js';
+import {registerTeachingRoutes} from '../apps/api/dist/teaching/routes.js';
+import {watchLocalPage} from './local-browser-checks.mjs';
+import {registerPublicKnowledgeRoutes} from '../apps/api/dist/rag/public.js';
 import {registerKnowledgeRoutes} from '../apps/api/dist/rag/routes.js';
 import {loadEmbeddingConfig,saveText,retrieveKnowledge} from '../apps/api/dist/rag/service.js';
 const require=createRequire(new URL('../apps/api/package.json',import.meta.url));require('dotenv').config({path:fileURLToPath(new URL('../apps/api/.env',import.meta.url))});
@@ -14,10 +17,13 @@ if(!config.DATABASE_URL||!local(config.DATABASE_URL)||!embedding||!local(embeddi
 let embeddingCalls=0;const send=globalThis.fetch;globalThis.fetch=(input,init)=>{const url=input instanceof Request?input.url:String(input);if(!local(url))throw Error('External request prohibited');if(url.startsWith(embedding.baseUrl))embeddingCalls++;return send(input,{...init,redirect:'error'});};
 const {Pool}=require('pg'),Fastify=require('fastify');
 const pool=new Pool({connectionString:config.DATABASE_URL,connectionTimeoutMillis:3000,statement_timeout:15000,query_timeout:18000});
-const store=new PgProjectStore(pool),app=Fastify({logger:false});await registerProjectRoutes(app,store);await registerKnowledgeRoutes(app,store,pool,embedding);
+const store=new PgProjectStore(pool),app=Fastify({logger:false});await registerProjectRoutes(app,store);
+await registerTeachingRoutes(app,store,pool);
+await registerPublicKnowledgeRoutes(app,store,pool,embedding);
+await registerKnowledgeRoutes(app,store,pool,embedding);
 app.get('/health',async()=>({status:'ok',service:'gongxu-api'}));app.get('/ready',async()=>({status:'ready'}));app.get('/ai/status',async()=>({configured:false}));
 const directory=new URL(`../.runtime/knowledge-list-local-${randomUUID()}/`,import.meta.url);await mkdir(directory,{recursive:true});
-const report={scope:'real_local_database_embedding_http_browser_knowledge_pagination',realChatModel:false,REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3bRecords:true,checks:[],startedAt:new Date().toISOString()};
+const report={scope:'real_local_database_embedding_http_browser_knowledge_pagination',realChatModel:false,syntheticRecords:true,checks:[],startedAt:new Date().toISOString()};
 let owner,foreign,browser,page,stage='setup',first,last;
 const call=(method,url,payload,identity=owner)=>app.inject({method,url,headers:{authorization:`Bearer ${identity.token}`},...(payload===undefined?{}:{payload})});
 async function check(name,run){stage=name;await run();report.checks.push({name,status:'passed'});console.log(`PASS ${name}`);}
@@ -44,13 +50,13 @@ try{
   const cursor=JSON.parse(Buffer.from(first.page.nextCursor,'base64url'));cursor.afterId=randomUUID();assert.equal((await call('GET','/knowledge?cursor='+Buffer.from(JSON.stringify(cursor)).toString('base64url'))).statusCode,409);
  });
  await check('desktop_last_page_explicit_index_retains_page_and_unsaved_inputs',async()=>{
-  const address=await app.listen({host:'127.0.0.1',port:0}),{chromium}=await import('playwright');browser=await chromium.launch({headless:true,channel:'msedge'});const context=await browser.newContext({viewport:{width:1440,height:950},reducedMotion:'reduce'});await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);page=await context.newPage();page.setDefaultTimeout(12000);let errors=0;page.on('pageerror',()=>errors++);
+  const address=await app.listen({host:'127.0.0.1',port:0}),{chromium}=await import('playwright');browser=await chromium.launch({headless:true,channel:'msedge'});const context=await browser.newContext({viewport:{width:1440,height:950},reducedMotion:'reduce'});await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);page=await context.newPage();page.setDefaultTimeout(12000);const verifyPage=watchLocalPage(page);
   await page.route('**/*',async route=>{const url=new URL(route.request().url());if(!local(url.href))return route.abort();if(!url.pathname.startsWith('/api/'))return route.continue();const response=await route.fetch({url:address+url.pathname.slice(4)+url.search,maxRedirects:0});await route.fulfill({response});});
   await page.goto('http://127.0.0.1:5173/knowledge');const list=page.getByRole('region',{name:'知识资料与索引来源'});await list.getByText('读取时共 201 份 · 第 1 页 · 本页 20 份',{exact:true}).waitFor();
   await page.getByLabel('文档名称',{exact:true}).fill('尚未提交的合成草稿');await page.getByLabel('文档内容',{exact:true}).fill('分页与索引均保留这份草稿。');await page.getByLabel('检索问题').fill('尚未提交的检索问题');
   for(let i=2;i<=11;i++){await list.getByRole('button',{name:'下一页资料',exact:true}).click();await list.getByText(`读取时共 201 份 · 第 ${i} 页 · 本页 ${i===11?1:20} 份`,{exact:true}).waitFor();}
   await list.getByText('最早合成资料 · 仍须可管理',{exact:true}).waitFor();assert.equal(embeddingCalls,0);await list.getByRole('button',{name:'建立索引',exact:true}).click();await list.getByText('当前模型索引',{exact:true}).waitFor();assert.ok(embeddingCalls>0);await list.getByText('读取时共 201 份 · 第 11 页 · 本页 1 份',{exact:true}).waitFor();
-  assert.equal(await page.getByLabel('文档名称',{exact:true}).inputValue(),'尚未提交的合成草稿');assert.equal(await page.getByLabel('文档内容',{exact:true}).inputValue(),'分页与索引均保留这份草稿。');assert.equal(await page.getByLabel('检索问题').inputValue(),'尚未提交的检索问题');assert.equal(errors,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);await page.screenshot({path:fileURLToPath(new URL('knowledge-oldest-managed.png',directory))});await context.close();page=null;
+  assert.equal(await page.getByLabel('文档名称',{exact:true}).inputValue(),'尚未提交的合成草稿');assert.equal(await page.getByLabel('文档内容',{exact:true}).inputValue(),'分页与索引均保留这份草稿。');assert.equal(await page.getByLabel('检索问题').inputValue(),'尚未提交的检索问题');verifyPage();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);await page.screenshot({path:fileURLToPath(new URL('knowledge-oldest-managed.png',directory))});await context.close();page=null;
  });
  await check('indexed_oldest_source_is_retrievable_and_new_upload_invalidates_old_membership_cursor',async()=>{
   assert.equal((await retrieveKnowledge(pool,owner.id,text,embedding))[0].document_id,last.id);assert.equal((await pool.query('SELECT content FROM knowledge_chunks WHERE document_id=$1',[last.id])).rows[0].content,text);

@@ -1,3 +1,4 @@
+import {parseModelJson} from '../ai/model-json.js';
 import { z } from 'zod';
 
 const item = z.object({
@@ -16,7 +17,7 @@ export type Plan = z.infer<typeof schema>;
 /** Validate structure, references and acyclic dependencies without relying on the model. */
 export function validatePlan(raw: string, allowedCitations: string[]): { plan?: Plan; errors: string[] } {
   let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { return { errors: ['输出不是有效 JSON'] }; }
+  try { parsed = parseModelJson(raw); } catch { return { errors: ['输出不是有效 JSON'] }; }
   const result = schema.safeParse(parsed);
   if (!result.success) return { errors: ['输出结构或字段不符合要求'] };
   const tasks = result.data.tasks;

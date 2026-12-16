@@ -1,3 +1,4 @@
+import {createTimedAbortSignal} from '../components/abort-compat';
 import { useEffect, useState } from "react";
 import { UiIcon } from "../components/UiIcon";
 export type Api = <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -73,8 +74,9 @@ export function useApiResource<T>(
       error: "",
       loading: true,
     }));
+    const deadline=createTimedAbortSignal(controller.signal,15000);
     request<T>(path, {
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      signal: deadline.signal,
     })
       .then((data) => {
         if (!controller.signal.aborted)
@@ -89,8 +91,8 @@ export function useApiResource<T>(
               error instanceof Error ? error.message : "读取失败，请重试。",
             loading: false,
           });
-      });
-    return () => controller.abort();
+      }).finally(deadline.cleanup);
+    return () => { controller.abort(); deadline.cleanup(); };
   }, [request, path, revision]);
   // Do not expose the previous project's data during the render before cleanup.
   return state.path === path

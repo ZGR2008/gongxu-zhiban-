@@ -49,6 +49,8 @@ export function FileDropZone({ id, onFile, selectedFile: file, disabled=false }:
         disabled={disabled}
         accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
         onChange={(event) => {select(event.target.files);event.target.value='';}}
+        aria-label="知识资料文件"
+        tabIndex={-1}
         aria-describedby={`${id}-help`}
       />
       <span className="file-drop-icon">
@@ -64,7 +66,7 @@ export function FileDropZone({ id, onFile, selectedFile: file, disabled=false }:
         <small id={`${id}-help`}>PDF ≤ 3 MB · TXT / Markdown ≤ 800 KB</small>
       </div>
       <button type="button" className="file-picker-button" disabled={disabled} onClick={() => input.current?.click()}>
-        {file ? '重新选择' : '选择文件'} <span>↗</span>
+        {file ? '重新选择' : '选择文件'}
       </button>
       {message && (
         <p className="file-drop-feedback" role="alert">

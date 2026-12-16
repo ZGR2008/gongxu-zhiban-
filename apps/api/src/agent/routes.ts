@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { ProjectStore } from '../project-store.js';
 import { authorizeRequest } from '../project-routes.js';
+import {utf16Prefix} from '../text-boundary.js';
 import { AiError, aiErrorStatus, completeChat, type AiConfig, type AiMessage } from '../ai/model.js';
 import { retrieveKnowledge, EmbeddingError } from '../rag/service.js';
 import type { EmbeddingConfig, EmbeddingOptions } from '../rag/embeddings.js';
@@ -26,6 +27,12 @@ type Dependencies = {
   complete?: (config: AiConfig | undefined, messages: AiMessage[],options?:CompletionOptions) => Promise<string>;
   retrieve?: (pool: Pool, ownerId: string, query: string, config: EmbeddingConfig, options?:EmbeddingOptions) => Promise<KnowledgeHit[]>;
 };
+function summarizeSource(hit:KnowledgeHit) {
+  const excerpt=utf16Prefix(hit.content,1200);
+  const hasRange=excerpt===hit.content && hit.startOffset!=null && hit.endOffset!=null;
+  return {id:hit.id,documentId:hit.document_id,documentName:hit.document_name,page:hit.page,
+    excerpt,distance:hit.distance,...(hasRange?{startOffset:hit.startOffset,endOffset:hit.endOffset}:{})};
+}
 class WorkflowError extends Error { constructor(public code: string) { super(code); } }
 
 export async function registerAgentRoutes(app: FastifyInstance, store?: ProjectStore, pool?: Pool, ai?: AiConfig, embedding?: EmbeddingConfig, deps: Dependencies = {}) {
@@ -70,6 +77,14 @@ export async function registerAgentRoutes(app: FastifyInstance, store?: ProjectS
     await finishInterruptedRuns(pool!,access.projectId);
     const r = await pool!.query(`SELECT ${runFields} FROM agent_runs WHERE project_id=$1 ORDER BY created_at DESC LIMIT 100`, [access.projectId]); return { runs:r.rows };
   });
+  // The POST may still be waiting for a model. Resolve only this project's committed request.
+  app.get('/projects/:projectId/agent/progress/:requestKey',async(req,reply)=>{
+    const access=await authorize(req,reply);if(!access)return;
+    const input=params.extend({requestKey:z.string().uuid()}).safeParse(req.params);
+    if(!input.success)return reply.code(400).send({error:'invalid_input'});
+    const found=await pool!.query('SELECT id FROM agent_runs WHERE project_id=$1 AND request_key=$2',[access.projectId,input.data.requestKey]);
+    return {progress:found.rows[0]?await details(access.projectId,found.rows[0].id):null};
+  });
   app.get('/projects/:projectId/agent/runs/:runId', async (req, reply) => {
     const access = await authorize(req,reply); if (!access) return;
     const p = runParams.safeParse(req.params); if (!p.success) return reply.code(400).send({ error:'invalid_input' });
@@ -108,9 +123,13 @@ export async function registerAgentRoutes(app: FastifyInstance, store?: ProjectS
     if(!run.rows[0])return reply.code(409).send({error:'agent_request_exists'});
     const runId:string = run.rows[0].id;
     const lease=executionLease(pool!,runId);executions.set(runId,lease);
+    const disconnect=()=>{if(!reply.raw.writableEnded)lease.stop(new AgentStopError('agent_cancelled'));};
+    req.raw.once('aborted',disconnect);reply.raw.once('close',disconnect);
+    if(req.raw.aborted||reply.raw.destroyed)disconnect();
     let currentStep: string | undefined; let currentTool: string | undefined;
     let embeddingActivity:ReturnType<typeof openEmbeddingActivity>|undefined;
     try {
+      lease.signal.throwIfAborted();
       currentStep = await startStep(runId,'knowledge_search');
       let hits: KnowledgeHit[] = [];
       if (!embedding) {
@@ -131,11 +150,11 @@ export async function registerAgentRoutes(app: FastifyInstance, store?: ProjectS
         }
         hits = [...found.values()];
         embeddingActivity.finish();
-        const searchEvidence = hits.map(h => ({ id:h.id, documentId:h.document_id, documentName:h.document_name, page:h.page, excerpt:h.content.slice(0,1200), distance:h.distance }));
+        const searchEvidence = hits.map(summarizeSource);
         await endTool(currentTool,'succeeded',JSON.stringify({requirementVersionId:requirement.id,allSegmentsSearched:true,segments:segmentEvidence,hits:searchEvidence})); currentTool=undefined;
         await endStep(currentStep,'succeeded',`实际检索到 ${hits.length} 条知识片段${hits.length ? '' : '；未找到充分依据'}`); currentStep=undefined;
       }
-      const evidence = hits.map(h => ({ id:h.id, documentId:h.document_id, documentName:h.document_name, page:h.page, excerpt:h.content.slice(0,1200), distance:h.distance }));
+      const evidence = hits.map(summarizeSource);
       if (!ai) {
         currentStep = await startStep(runId,'plan_1');
         throw new WorkflowError('ai_not_configured');
@@ -171,7 +190,7 @@ export async function registerAgentRoutes(app: FastifyInstance, store?: ProjectS
       await pool!.query(`UPDATE agent_runs SET status='failed',error_code=$2,finished_at=now() WHERE id=$1 AND status='running'`,[runId,code]);
       const status = stop instanceof AgentStopError?(code==='agent_deadline_exceeded'?504:code==='agent_checkpoint_failed'?503:409):error instanceof AiError ? aiErrorStatus(error.code) : code.endsWith('_not_configured') ? 503 : code==='plan_validation_failed' ? 422 : 502;
       return reply.code(status).send({error:code,runId});
-    }finally{lease.dispose();executions.delete(runId);}
+    }finally{req.raw.off('aborted',disconnect);reply.raw.off('close',disconnect);lease.dispose();executions.delete(runId);}
   });
   app.post('/projects/:projectId/agent/runs/:runId/confirm', async (req,reply) => {
     const access = await authorize(req,reply); if (!access) return;

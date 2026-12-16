@@ -8,9 +8,9 @@ export class RequirementWriteConflict extends Error {
 }
 export interface ProjectStore {
   createUser(name: string, email: string, passwordHash: string): Promise<User | null>;
-  findUserByEmail(email: string): Promise<(User & { passwordHash: string }) | null>;
-  createSession(userId: string, tokenHash: string): Promise<void>;
-  userBySession(tokenHash: string): Promise<User | null>;
+  findUserByEmail(email: string): Promise<(User & { passwordHash: string; sessionEpoch?:number }) | null>;
+  createSession(userId:string, tokenHash:string, passwordHash:string, epoch:number):Promise<boolean|void>;
+  userBySession(tokenHash:string):Promise<(User & {sessionEpoch?:number})|null>;
   deleteSession(tokenHash: string): Promise<void>;
   listProjects(userId: string): Promise<Project[]>;
   createProject(userId: string, name: string, description: string): Promise<Project>;
@@ -27,9 +27,17 @@ export class PgProjectStore implements ProjectStore {
   async createUser(name: string, email: string, hash: string): Promise<User | null> {
     const r = await this.pool.query(`INSERT INTO users(name,email,password_hash) VALUES($1,$2,$3) ON CONFLICT(email) DO NOTHING RETURNING id,name,email`, [name,email,hash]); return r.rows[0] ?? null;
   }
-  async findUserByEmail(email: string) { const r = await this.pool.query(`SELECT id,name,email,password_hash AS "passwordHash" FROM users WHERE email=$1`, [email]); return r.rows[0] ?? null; }
-  async createSession(userId: string, hash: string) { await this.pool.query(`INSERT INTO user_sessions(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '7 days')`, [userId,hash]); }
-  async userBySession(hash: string) { const r = await this.pool.query(`SELECT u.id,u.name,u.email FROM users u JOIN user_sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at > now() AND NOT EXISTS(SELECT 1 FROM teaching_accounts a WHERE a.user_id=u.id AND a.disabled)`, [hash]); return r.rows[0] ?? null; }
+  async findUserByEmail(email: string) { const r = await this.pool.query(`SELECT id,name,email,session_epoch AS "sessionEpoch",password_hash AS "passwordHash" FROM users WHERE email=$1`, [email]); return r.rows[0] ?? null; }
+  async createSession(userId:string,hash:string,passwordHash:string,epoch:number) {
+    // Serialize issuance with credential changes. A login verified before a reset cannot mint a later session.
+    const result=await this.pool.query(`WITH verified AS (
+      SELECT id FROM users WHERE id=$1 AND password_hash=$3 AND session_epoch=$4 FOR UPDATE
+    ) INSERT INTO user_sessions(user_id,token_hash,expires_at)
+      SELECT id,$2,now()+interval '7 days' FROM verified
+      WHERE NOT EXISTS(SELECT 1 FROM teaching_accounts WHERE user_id=$1 AND disabled)`,[userId,hash,passwordHash,epoch]);
+    return result.rowCount===1;
+  }
+  async userBySession(hash: string) { const r = await this.pool.query(`SELECT u.id,u.name,u.email,u.session_epoch AS "sessionEpoch" FROM users u JOIN user_sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at > now() AND NOT EXISTS(SELECT 1 FROM teaching_accounts a WHERE a.user_id=u.id AND a.disabled)`, [hash]); return r.rows[0] ?? null; }
   async deleteSession(hash: string) { await this.pool.query(`DELETE FROM user_sessions WHERE token_hash=$1`, [hash]); }
   async listProjects(userId: string) { const r = await this.pool.query(`SELECT ${projectFields} FROM projects WHERE owner_id=$1 ORDER BY updated_at DESC`, [userId]); return r.rows; }
   async createProject(userId: string, name: string, description: string) { const r = await this.pool.query(`INSERT INTO projects(owner_id,name,description) VALUES($1,$2,$3) RETURNING ${projectFields}`, [userId,name,description]); return r.rows[0]; }

@@ -6,8 +6,11 @@ import assert from 'node:assert/strict';
 import {loadConfig} from '../apps/api/dist/config.js';
 import {PgProjectStore} from '../apps/api/dist/project-store.js';
 import {registerProjectRoutes} from '../apps/api/dist/project-routes.js';
+import {registerTeachingRoutes} from '../apps/api/dist/teaching/routes.js';
+import {watchLocalPage} from './local-browser-checks.mjs';
 import {registerPracticeRoutes} from '../apps/api/dist/practice/routes.js';
 import {registerGrowthRoutes} from '../apps/api/dist/growth/routes.js';
+import {registerTraceRoutes} from '../apps/api/dist/trace/routes.js';
 import {registerAgentRoutes} from '../apps/api/dist/agent/routes.js';
 import {PgDocumentStore} from '../apps/api/dist/documents/store.js';
 import {registerDocumentRoutes} from '../apps/api/dist/documents/routes.js';
@@ -19,11 +22,14 @@ const originalFetch=globalThis.fetch;globalThis.fetch=(input,init)=>{if(!local(i
 const {Pool}=require('pg'),Fastify=require('fastify');
 const pool=new Pool({connectionString:config.DATABASE_URL,connectionTimeoutMillis:3000,statement_timeout:15000,query_timeout:18000});
 const store=new PgProjectStore(pool),app=Fastify({logger:false});
-await registerProjectRoutes(app,store);await registerPracticeRoutes(app,store,pool);await registerGrowthRoutes(app,store,pool);await registerDocumentRoutes(app,store,new PgDocumentStore(pool));await registerAgentRoutes(app,store,pool);
+await registerProjectRoutes(app,store);
+await registerTeachingRoutes(app,store,pool);
+await registerTraceRoutes(app,store,pool);
+await registerPracticeRoutes(app,store,pool);await registerGrowthRoutes(app,store,pool);await registerDocumentRoutes(app,store,new PgDocumentStore(pool));await registerAgentRoutes(app,store,pool);
 app.get('/health',async()=>({status:'ok',service:'gongxu-api'}));app.get('/ready',async()=>({status:'ready'}));app.get('/ai/status',async()=>({configured:false}));
 // Genuine database routes are used; no chat provider is configured.
 const directory=new URL(`../.runtime/test-list-local-${randomUUID()}/`,import.meta.url);await mkdir(directory,{recursive:true});
-const report={scope:'real_local_database_http_browser_test_pagination',realModel:false,REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3bRecords:true,startedAt:new Date().toISOString(),checks:[]};
+const report={scope:'real_local_database_http_browser_test_pagination',realModel:false,syntheticRecords:true,startedAt:new Date().toISOString(),checks:[]};
 let owner,foreign,browser,browserPage,stage='setup',projectId,version,oldVersion,first;
 const call=(method,url,payload,identity=owner)=>app.inject({method,url,headers:{authorization:`Bearer ${identity.token}`},...(payload===undefined?{}:{payload})});
 async function check(name,run){stage=name;await run();report.checks.push({name,status:'passed'});console.log(`PASS ${name}`);}
@@ -62,14 +68,14 @@ try{
  });
  await check('desktop_test_overview_delivery_and_historical_view_show_full_totals',async()=>{
   const address=await app.listen({host:'127.0.0.1',port:0}),{chromium}=await import('playwright');browser=await chromium.launch({channel:'msedge',headless:true});
-  const context=await browser.newContext({viewport:{width:1440,height:950},reducedMotion:'reduce'});await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);const page=await context.newPage();browserPage=page;page.setDefaultTimeout(10000);let errors=0;page.on('pageerror',()=>errors++);
+  const context=await browser.newContext({viewport:{width:1440,height:950},reducedMotion:'reduce'});await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);const page=await context.newPage();browserPage=page;page.setDefaultTimeout(10000);const verifyPage=watchLocalPage(page);
   await page.route('**/*',async route=>{const url=new URL(route.request().url());if(!local(url.href))return route.abort();if(!url.pathname.startsWith('/api/'))return route.continue();const response=await route.fetch({url:address+url.pathname.slice(4)+url.search,maxRedirects:0});await route.fulfill({response});});
   report.browserStep='tests_first';await page.goto(`http://127.0.0.1:5173/projects/${projectId}/tests`);await page.getByText('完整版本共 201 条 · 第 1 页 · 本页 50 条',{exact:true}).waitFor();assert.equal(await page.locator('.case-item').count(),50);assert.ok((await page.locator('.test-summary').innerText()).includes('201'));
   for(let i=2;i<=5;i++){report.browserStep=`tests_page_${i}`;await page.getByRole('button',{name:'下一页用例',exact:true}).click();await page.getByText(`完整版本共 201 条 · 第 ${i} 页 · 本页 ${i===5?1:50} 条`,{exact:true}).waitFor();}
   await page.getByText('末页合成失败',{exact:true}).first().waitFor();await page.screenshot({path:fileURLToPath(new URL('tests-last-page.png',directory))});
   report.browserStep='history';await page.getByLabel('测试来源需求版本').selectOption(oldVersion);await page.getByText('完整版本共 1 条 · 第 1 页 · 本页 1 条',{exact:true}).waitFor();assert.ok((await page.locator('.test-summary').innerText()).includes('人工记录通过'));
   report.browserStep='overview';await page.goto(`http://127.0.0.1:5173/projects/${projectId}`);await page.getByText(/完整版本统计 · 人工登记/).waitFor();assert.match(await page.locator('.pulse-stats').innerText(),/201/);assert.match(await page.locator('.pulse-stats').innerText(),/失败或阻塞 2 条/);
-  report.browserStep='delivery';await page.goto('http://127.0.0.1:5173/delivery');await page.getByText('201 条当前需求用例（完整版本统计），201 条人工登记结果，2 条失败或阻塞',{exact:true}).waitFor();assert.equal(errors,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);await page.screenshot({path:fileURLToPath(new URL('delivery-full-counts.png',directory))});await context.close();browserPage=null;
+  report.browserStep='delivery';await page.goto('http://127.0.0.1:5173/delivery');await page.getByText('201 条当前需求用例（完整版本统计），201 条人工登记结果，2 条失败或阻塞',{exact:true}).waitFor();verifyPage();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);await page.screenshot({path:fileURLToPath(new URL('delivery-full-counts.png',directory))});await context.close();browserPage=null;
  });
  await check('confirming_a_new_requirement_rejects_default_cursor_but_keeps_explicit_history',async()=>{
   const page=(await call('GET',endpoint())).json();const next=await makeVersion('新需求没有自动继承旧版通过。');

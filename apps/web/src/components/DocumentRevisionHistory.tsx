@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LoadingState } from './LoadingState';
 import { RichContent } from './ContentView';
 import { RequestScope } from './request-scope';
 
@@ -19,11 +20,11 @@ export function DocumentRevisionHistory({ request, base, revision, disabled, onR
     finally { if (scope.current.accepts(ticket, base)) setLoading(false); }
   }
   useEffect(() => { if (open) void load(); return () => scope.current.cancel(); }, [open, revision, base, request]);
-  return <section className="editor-panel document-history"><button className="text-link" type="button" aria-expanded={open} aria-controls="document-revisions" onClick={() => setOpen(value => !value)}>修订记录 {open ? '收起 ↑' : '展开 ↓'}</button>
+  return <section className="editor-panel document-history"><button className="disclosure-button" type="button" aria-expanded={open} aria-controls="document-revisions" onClick={() => setOpen(value => !value)}>修订记录</button>
     {open && <div id="document-revisions"><p>已保存的历史文本只读。恢复只放入编辑区，需再次保存；启用修订记录之前的修改不可追溯。</p>
       {error && <p role="alert" className="alert error">{error}<button type="button" onClick={() => void load()}>重试读取</button></p>}
       {rows.map(row => <details key={row.revision}><summary>修订 {row.revision} · {new Date(row.savedAt).toLocaleString('zh-CN')}</summary><div className="document-remote" role="region" tabIndex={0} aria-label={`历史修订 ${row.revision}`}><RichContent value={row.content} /></div><button type="button" className="button secondary" disabled={disabled} onClick={() => onRestore(row.content)}>使用修订 {row.revision} 编辑</button></details>)}
-      {loading ? <p role="status">正在读取修订记录…</p> : !error && !rows.length ? <p>尚无历史修订。当前为修订 {revision}。</p> : null}
+      {loading ? <LoadingState compact>正在读取修订记录…</LoadingState> : !error && !rows.length ? <p>尚无历史修订。当前为修订 {revision}。</p> : null}
       {cursor && <button className="button secondary" type="button" disabled={loading} onClick={() => void load(cursor)}>读取更早的修订</button>}
     </div>}
   </section>;

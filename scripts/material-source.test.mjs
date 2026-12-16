@@ -8,6 +8,9 @@ test('imported demo material is never presented as an application model call', (
   assert.doesNotMatch(label, /模型生成用例|已审核|已验证/);
 });
 
+test('a local read-only sample never claims a provider call',()=>{
+  assert.equal(materialSourceLabel('local-readonly-sample'),'本机只读教学样例 · 未调用平台模型');
+});
 test('normal model attribution is retained and absent attribution is not invented', () => {
   assert.equal(materialSourceLabel('deepseek-flash'), '模型来源：deepseek-flash · 需人工审核');
   for (const source of [undefined, null, '', '   ']) {

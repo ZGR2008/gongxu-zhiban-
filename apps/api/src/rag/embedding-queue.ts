@@ -21,6 +21,7 @@ type Waiting = { start: () => void; reject: (error: EmbeddingError) => void };
 export class EmbeddingQueue {
   private active = false;
   private waiting: Waiting[] = [];
+  get idle(){return !this.active && this.waiting.length===0;}
   constructor(private capacity = 8) {}
   acquire(signal: AbortSignal, options: EmbeddingOptions = {}): Promise<() => void> {
     if (signal.aborted) return Promise.reject(aborted(signal));

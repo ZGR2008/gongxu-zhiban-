@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {useDisclosureMotion} from './WorkspaceMotion';
+import { LoadingState } from './LoadingState';
 import { UiIcon, type IconName } from './UiIcon';
 
 function storedChoice(key: string, values: string[], fallback: string) {
@@ -17,7 +19,7 @@ function persistChoice(key: string, value: string) {
   }
 }
 
-export function DisplaySettings() {
+export function DisplaySettings({tourHidden,onTourChange}:{tourHidden:boolean;onTourChange:(hidden:boolean)=>void}) {
   const [density, setDensity] = useState(() =>
     storedChoice('gongxu-ui-density', ['comfortable', 'compact'], 'comfortable'),
   );
@@ -27,7 +29,7 @@ export function DisplaySettings() {
   const [sidebar, setSidebar] = useState(() =>
     storedChoice('gongxu-ui-sidebar', ['expanded', 'collapsed'], 'expanded'),
   );
-  const panel = useRef<HTMLDetailsElement>(null);
+  const {ref:panel,toggle} = useDisclosureMotion();
   const id = useId();
   useLayoutEffect(() => {
     document.body.dataset.density = density;
@@ -50,26 +52,9 @@ export function DisplaySettings() {
       delete document.body.dataset.sidebar;
     };
   }, [sidebar]);
-  useEffect(() => {
-    const close = (event: PointerEvent) => {
-      if (panel.current?.open && event.target instanceof Node && !panel.current.contains(event.target))
-        panel.current.open = false;
-    };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, []);
   return (
-    <details
-      className="display-settings"
-      ref={panel}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && panel.current) {
-          panel.current.open = false;
-          panel.current.querySelector('summary')?.focus();
-        }
-      }}
-    >
-      <summary aria-label="显示设置">
+    <details className="display-settings" ref={panel}>
+      <summary aria-label="显示设置" onClick={toggle}>
         <svg
           width="17"
           height="17"
@@ -83,7 +68,7 @@ export function DisplaySettings() {
         </svg>
         <span>显示设置</span>
       </summary>
-      <div className="display-settings-panel">
+      <div className="display-settings-panel" data-disclosure-panel>
         <h2>让工作台适合你</h2>
         <p>显示偏好保存在当前浏览器。</p>
         <fieldset>
@@ -133,7 +118,6 @@ export function DisplaySettings() {
           onClick={() => setSidebar((value) => (value === 'collapsed' ? 'expanded' : 'collapsed'))}
         >
           {sidebar === 'collapsed' ? '展开左侧导航' : '收起左侧导航'}
-          <span>↔</span>
         </button>
         <button
           type="button"
@@ -146,6 +130,9 @@ export function DisplaySettings() {
         >
           恢复默认显示
         </button>
+        <button type="button" className="reset-appearance" aria-pressed={!tourHidden} onClick={()=>onTourChange(!tourHidden)}>
+          {tourHidden ? '显示实训导览' : '隐藏实训导览'}
+        </button>
       </div>
     </details>
   );
@@ -154,12 +141,14 @@ export function DisplaySettings() {
 type Project = { id: string; name: string };
 type Entry = { key: string; title: string; detail: string; icon: IconName; path?: string; create?: boolean };
 export function QuickNavigation({
+  roles,
   projects,
   projectId,
   navigate,
   onCreate,
   request,
 }: {
+  roles: readonly ('student' | 'teacher' | 'admin')[];
   projects: Project[];
   projectId?: string;
   navigate: (path: string) => void;
@@ -190,6 +179,13 @@ export function QuickNavigation({
   const availableProjects=[...new Map([...projects,...catalogue].map(project=>[project.id,project])).values()];
   const entries: Entry[] = [
     { key: 'dashboard', title: '项目工作台', detail: '返回工作空间', icon: 'dashboard', path: '/dashboard' },
+    ...([
+      ['student', '班级实训', '/classroom'],
+      ['teacher', '教学工作台', '/teaching'],
+      ['admin', '管理工作台', '/admin'],
+    ] as const).filter(([role]) => roles.includes(role)).map(([role, title, path]) => ({
+      key: role, title, path, detail: '已授权的身份工作区', icon: role==='teacher'?'mentor' as const:role==='admin'?'shield' as const:'group' as const,
+    })),
     { key: 'projects', title: '我的项目', detail: '搜索与管理实训项目', icon: 'projects', path: '/projects' },
     { key: 'missions', title: '实训任务库', detail: '挑选原创任务书，开始工程实践', icon: 'layers', path: '/missions' },
     { key: 'runs', title: '运行记录', detail: '查看 Agent 步骤、耗时与工具证据', icon: 'activity', path: '/runs' },
@@ -202,7 +198,7 @@ export function QuickNavigation({
       path: '/knowledge',
     },
     { key: 'growth', title: '学习成长', detail: '查看真实实践记录', icon: 'growth', path: '/growth' },
-    { key: 'create', title: '创建项目', detail: '写下新的实训想法', icon: 'plus', create: true },
+    { key: 'create', title: '创建项目', detail: '填写名称和项目简介', icon: 'plus', create: true },
     ...availableProjects.map((project) => ({
       key: project.id,
       title: project.name,
@@ -215,7 +211,7 @@ export function QuickNavigation({
     entries.push(
       ...(
         [
-          ['requirements', 'AI 项目导师', 'spark'],
+          ['requirements', 'AI 项目导师', 'document'],
           ['agent', 'Agent 任务规划', 'agent'],
           ['reviews', '代码审查', 'code'],
           ['tests', '智能测试', 'test'],
@@ -248,7 +244,7 @@ export function QuickNavigation({
       setSelected(0);
       dialog.current?.showModal();
       void readCatalogue();
-      requestAnimationFrame(() => input.current?.focus());
+      input.current?.focus({preventScroll:true});
     }
   };
   useEffect(() => {
@@ -256,7 +252,7 @@ export function QuickNavigation({
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.isComposing) {
         event.preventDefault();
         if (dialog.current?.open) dialog.current.close();
-        else open();
+        else if (!document.querySelector('dialog[open]')) open();
       }
     };
     document.addEventListener('keydown', keydown);
@@ -317,6 +313,7 @@ export function QuickNavigation({
             }}
             placeholder="搜索页面、项目与操作…"
             autoComplete="off"
+            aria-describedby="quick-nav-selection"
             onKeyDown={(event) => {
               // Enter confirms Chinese/Japanese composition before it opens a result.
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -337,7 +334,7 @@ export function QuickNavigation({
           </button>
         </div>
         <div className="quick-nav-catalogue">
-          {catalogueStatus==='loading'&&<p role="status">正在读取可访问项目目录…</p>}
+          {catalogueStatus==='loading'&&<LoadingState compact>正在读取可访问项目目录…</LoadingState>}
           {catalogueStatus==='error'&&<p role="alert">项目目录读取失败；页面操作仍可使用，请重新读取目录后搜索项目。</p>}
           {catalogueStatus==='ready'&&catalogue.length===0&&<p role="status">当前账号还没有项目。</p>}
           <button type="button" className="text-link" disabled={catalogueStatus==='loading'} onClick={()=>void readCatalogue(true)}>重新读取项目目录</button>
@@ -349,7 +346,7 @@ export function QuickNavigation({
                 type="button"
                 key={entry.key}
                 className={index === activeIndex ? 'highlighted' : ''}
-                onMouseEnter={() => setSelected(index)}
+                onMouseMove={() => setSelected(index)}
                 onClick={() => run(entry)}
               >
                 <span className="quick-nav-icon">
@@ -359,13 +356,16 @@ export function QuickNavigation({
                   <strong>{entry.title}</strong>
                   <small>{entry.detail}</small>
                 </span>
-                <span className="quick-nav-enter">↵</span>
+                <span className="quick-nav-enter" aria-hidden="true">Enter</span>
               </button>
             ))
           ) : (
             catalogueStatus==='ready'?<p className="quick-nav-empty">没有匹配项，试试项目名称或模块名称。</p>:null
           )}
         </div>
+        <span id="quick-nav-selection" role="status" className="sr-only">
+          {matching[activeIndex] ? `${activeIndex+1} / ${matching.length}，${matching[activeIndex].title}` : catalogueStatus==='ready'?'没有匹配项':''}
+        </span>
         <div className="quick-nav-footer">
           <span>↑ ↓ 选择 · Enter 打开</span>
           <span>Esc 关闭</span>

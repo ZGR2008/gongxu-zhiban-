@@ -8,7 +8,7 @@ import type {EmbeddingConfig} from '../rag/embeddings.js';
 import {schemeSchema,inspectScheme,inspectMerge,parseSegmentOutput,hash} from './domain.js';
 import {LongPlanStore,PlanningError,event,transaction,lockProject,modelSnapshot,modelFingerprint,assertCompletedParts,type Job,type Part,type Attempt} from './store.js';
 import {LongPlanWorker,type WorkerDeps} from './worker.js';
-const uuid=z.string().uuid(),rev=z.number().int().positive(),note=z.string().trim().min(8).max(3000);
+const uuid=z.string().uuid(),rev=z.number().int().positive().max(2147483647),note=z.string().trim().min(8).max(3000);
 const scope=z.object({projectId:uuid,versionId:uuid.optional(),jobId:uuid.optional()}).strict();
 const revision=z.object({expectedRevision:rev}).strict();
 const resolutions=z.array(z.object({key:z.string().regex(/^CHK-[a-f0-9]{20}$/),decision:z.enum(['resolved','accepted_limitation']),note}).strict()).max(1000);

@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import {loadConfig} from '../apps/api/dist/config.js';
 import {PgProjectStore} from '../apps/api/dist/project-store.js';
 import {registerProjectRoutes} from '../apps/api/dist/project-routes.js';
+import {registerTeachingRoutes} from '../apps/api/dist/teaching/routes.js';
+import {watchLocalPage} from './local-browser-checks.mjs';
 import {PgDocumentStore} from '../apps/api/dist/documents/store.js';
 import {registerDocumentRoutes} from '../apps/api/dist/documents/routes.js';
 const require=createRequire(new URL('../apps/api/package.json',import.meta.url));
@@ -19,10 +21,11 @@ const pool=new Pool({connectionString:config.DATABASE_URL,connectionTimeoutMilli
 const projects=new PgProjectStore(pool),documents=new PgDocumentStore(pool),app=Fastify({logger:false});
 let calls=0,captured='',owner,foreign,browser,stage='setup';
 await registerProjectRoutes(app,projects);
+await registerTeachingRoutes(app,projects,pool);
 await registerDocumentRoutes(app,projects,documents,{baseUrl:'https://example.invalid',apiKey:'fixture-only',model:'controlled-fixture',timeoutMs:1000},async(_config,messages)=>{calls++;captured=messages[1].content;return '# 合成资料报告\n只用于完整性验证，尚未验证真实模型效果。';});
-app.get('/health',async()=>({status:'ok',service:'gongxu-api'}));app.get('/ready',async()=>({status:'ready'}));app.get('/ai/status',async()=>({configured:false}));
+app.get('/health',async()=>({status:'ok',service:'gongxu-api'}));app.get('/ready',async()=>({status:'ready'}));app.get('/ai/status',async()=>({configured:true,model:'controlled-fixture'}));
 const directory=new URL(`../.runtime/document-context-local-${randomUUID()}/`,import.meta.url);await mkdir(directory,{recursive:true});
-const report={scope:'real_local_database_http_browser_with_document_chat_fixture',realModel:false,REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3bRecords:true,startedAt:new Date().toISOString(),checks:[]};
+const report={scope:'real_local_database_http_browser_with_document_chat_fixture',realModel:false,syntheticRecords:true,startedAt:new Date().toISOString(),checks:[]};
 const call=(method,url,payload,identity=owner)=>app.inject({method,url,headers:{authorization:`Bearer ${identity.token}`},...(payload===undefined?{}:{payload})});
 async function check(name,run){stage=name;await run();report.checks.push({name,status:'passed'});console.log(`PASS ${name}`);}
 async function project(){
@@ -66,10 +69,10 @@ try{
  });
  await check('real_desktop_displays_boundary_and_preserves_document',async()=>{
   const address=await app.listen({host:'127.0.0.1',port:0});const {chromium}=await import('playwright');browser=await chromium.launch({headless:true,channel:process.platform==='win32'?'msedge':undefined});
-  const context=await browser.newContext({viewport:{width:1536,height:960},reducedMotion:'reduce'});await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);const page=await context.newPage();page.setDefaultTimeout(12000);let errors=0;page.on('pageerror',()=>errors++);
+  const context=await browser.newContext({viewport:{width:1536,height:960},reducedMotion:'reduce'});await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);const page=await context.newPage();page.setDefaultTimeout(12000);const verifyPage=watchLocalPage(page);
   await page.route('**/*',async route=>{const url=new URL(route.request().url());if(url.origin!=='http://127.0.0.1:5173')return route.abort();if(!url.pathname.startsWith('/api/'))return route.continue();const response=await route.fetch({url:address+url.pathname.slice(4)+url.search,maxRedirects:0});await route.fulfill({response});});
   await page.goto('http://127.0.0.1:5173'+large.url+'/documents');await page.locator('#doc-content').waitFor();const original=await page.locator('#doc-content').inputValue();
-  await page.getByRole('button',{name:/生成草稿/}).click();await page.getByRole('alert').filter({hasText:'30000 字符'}).waitFor();assert.equal(await page.locator('#doc-content').inputValue(),original);assert.equal(calls,1);assert.equal(errors,0);
+  await page.getByRole('button',{name:/生成草稿/}).click();await page.getByRole('alert').filter({hasText:'30000 字符'}).waitFor();assert.equal(await page.locator('#doc-content').inputValue(),original);assert.equal(calls,1);verifyPage([{method:'POST',path:'/api'+large.url+'/documents/generate',status:413}]);
   await page.getByText('资料完整性与生成边界',{exact:true}).click();await page.screenshot({path:fileURLToPath(new URL('document-boundary-desktop.png',directory))});await context.close();
  });
  report.status='passed';

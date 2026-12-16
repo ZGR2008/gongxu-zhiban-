@@ -39,6 +39,24 @@ test('review requires project access and keeps syntax findings distinct from mod
   assert.equal(response.statusCode, 201); assert.equal(calls, 1); assert.equal(writes.length, 1);
   assert.ok(response.json().review.syntaxFindings.length); assert.equal(response.json().aiStatus, 'unverified');
 });
+test('unsupported local parsers remain distinguishable from a clean syntax check in JSON and SSE',async t=>{
+  const stored:unknown[][]=[];
+  const pool={query:async(_sql:string,args:unknown[])=>{stored.push(args);return {rows:[{syntaxScope:args[8],syntaxFindings:JSON.parse(args[3] as string)}]};}} as unknown as Pool;
+  const app=Fastify();t.after(()=>app.close());
+  await registerPracticeRoutes(app,store,pool,ai,{complete:async(_cfg,messages,options)=>{
+    assert.equal(JSON.parse(messages[1].content).syntaxScope,'not_parsed');
+    await options?.onText?.('未验证');return '未验证';
+  }});
+  for(const language of ['python','java','c','cpp','sql']){
+    const response=await app.inject({method:'POST',url:`/projects/${project}/code-reviews`,headers:{...auth,accept:'text/event-stream'},payload:{language,code:'sample',context:'code_only'}});
+    assert.match(response.headers['content-type'] as string,/text\/event-stream/);
+    assert.match(response.body,/event: delta/);assert.match(response.body,/"syntaxScope":"not_parsed"/);assert.match(response.body,/"aiStatus":"unverified"/);
+  }
+  assert.equal(stored.length,5);assert(stored.every(args=>args[3]==='[]'&&args[8]==='not_parsed'));
+  const bad=await app.inject({method:'POST',url:`/projects/${project}/code-reviews`,headers:auth,payload:{language:'unrecognized',code:'sample'}});
+  assert.equal(bad.statusCode,400);assert.equal(stored.length,5);
+});
+
 test('test generation requires confirmed requirements and does not persist invalid output', async t => {
   let calls = 0; let writes = 0;
   const pool = { query: async () => { writes++; return { rows: [] }; } } as unknown as Pool;

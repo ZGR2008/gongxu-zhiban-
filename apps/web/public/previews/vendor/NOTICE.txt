@@ -27,6 +27,9 @@ build/three.module.js using esbuild 0.25.12. Options: bundle=true,
 minify=true, format=esm, target=es2022, legalComments=inline.
 It is served locally, without a runtime CDN dependency. Versions and SHA-256
 hashes are recorded in manifest.json.
+The bundled file in this distribution uses bracket notation for four
+AbortSignal.any property accesses. The manifest records the distributed
+bytes after this syntax-only edit; upstream licensing is unchanged.
 
 3. Original project work
 The page layout, procedural cloud material, atmosphere, interaction controls,

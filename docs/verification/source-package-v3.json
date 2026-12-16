@@ -2,7 +2,7 @@
   "schemaVersion": "gongxu-source-delivery-v3.1",
   "finishedAt": "2026-11-01T03:40:16.270287+00:00",
   "archive": {
-    "path": "C:\\Users\\30791\\Desktop\\gongxu-zhiban-review-v3.zip",
+    "path": "~/Desktop/gongxu-zhiban-review-v3.zip",
     "bytes": 2215125,
     "copiedAt": "2026-11-01T03:39:03.9915351+00:00",
     "sha256": "99d51186c3f726484a7d1974d74ed55a47d2f2e83cca622fb2938327163caf79",

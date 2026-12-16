@@ -14,7 +14,7 @@ test('a persisted succeeded flag cannot bypass current fragment validation durin
   if(sql.startsWith('SELECT * FROM long_plan_attempts'))return {rows:[{segment_key:payload.segment.key,request_snapshot:{sources:[]}}]};
   writes++;return {rows:[]};
  }} as unknown as PoolClient;
- const job={id:'REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b',project_id:'REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b',source_content:fixture.source,scheme_snapshot:fixture.scheme} as Job;
+ const job={id:'synthetic',project_id:'synthetic',source_content:fixture.source,scheme_snapshot:fixture.scheme} as Job;
  await assert.rejects(new LongPlanStore({} as Pool).assemble(db,job),{code:'part_result_invalid'});
  assert.equal(writes,0);
 });

@@ -4,7 +4,7 @@
   "scope": "local_source_review_delivery_not_external_upload_or_contest_submission",
   "sourceSnapshotCommit": "88f733dbe9ed906e5b3cdd10229cb3728d0523a8",
   "desktop": {
-    "path": "C:\\Users\\30791\\Desktop\\gongxu-zhiban-review-v4.zip",
+    "path": "~/Desktop/gongxu-zhiban-review-v4.zip",
     "bytes": 3737070,
     "sha256": "ed76cb770e6184965e850cc0172ff057136a9ad662996bb634ef9b023be7bc36",
     "overwrite": false,
@@ -84,7 +84,7 @@
   "originalProjectModifiedByExporter": false,
   "realEnvReadByExporter": false,
   "stableV3Preserved": {
-    "path": "C:/Users/30791/Desktop/gongxu-zhiban-review-v3.zip",
+    "path": "~/Desktop/gongxu-zhiban-review-v3.zip",
     "bytes": 2215125,
     "sha256": "99d51186c3f726484a7d1974d74ed55a47d2f2e83cca622fb2938327163caf79"
   },

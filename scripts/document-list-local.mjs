@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import {loadConfig} from '../apps/api/dist/config.js';
 import {PgProjectStore} from '../apps/api/dist/project-store.js';
 import {registerProjectRoutes} from '../apps/api/dist/project-routes.js';
+import {registerTeachingRoutes} from '../apps/api/dist/teaching/routes.js';
+import {watchLocalPage} from './local-browser-checks.mjs';
+import {registerGrowthRoutes} from '../apps/api/dist/growth/routes.js';
 import {registerPracticeRoutes} from '../apps/api/dist/practice/routes.js';
 import {registerAgentRoutes} from '../apps/api/dist/agent/routes.js';
 import {PgDocumentStore} from '../apps/api/dist/documents/store.js';
@@ -18,11 +21,14 @@ const originalFetch=globalThis.fetch;globalThis.fetch=(input,init)=>{if(!local(i
 const {Pool}=require('pg'),Fastify=require('fastify');
 const pool=new Pool({connectionString:config.DATABASE_URL,connectionTimeoutMillis:3000,statement_timeout:15000,query_timeout:18000});
 const store=new PgProjectStore(pool),app=Fastify({logger:false});
-await registerProjectRoutes(app,store);await registerPracticeRoutes(app,store,pool);await registerDocumentRoutes(app,store,new PgDocumentStore(pool));await registerAgentRoutes(app,store,pool);
+await registerProjectRoutes(app,store);
+await registerTeachingRoutes(app,store,pool);
+await registerGrowthRoutes(app,store,pool);
+await registerPracticeRoutes(app,store,pool);await registerDocumentRoutes(app,store,new PgDocumentStore(pool));await registerAgentRoutes(app,store,pool);
 app.get('/health',async()=>({status:'ok',service:'gongxu-api'}));app.get('/ready',async()=>({status:'ready'}));app.get('/ai/status',async()=>({configured:false}));
 // Genuine database routes are used; no chat provider is configured.
 const directory=new URL(`../.runtime/document-list-local-${randomUUID()}/`,import.meta.url);await mkdir(directory,{recursive:true});
-const report={scope:'real_local_database_http_browser_document_catalogue',realModel:false,REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3bRecords:true,startedAt:new Date().toISOString(),checks:[]};
+const report={scope:'real_local_database_http_browser_document_catalogue',realModel:false,syntheticRecords:true,startedAt:new Date().toISOString(),checks:[]};
 let owner,foreign,browser,page,stage='setup',projectId,version,oldVersion,first,last;
 const call=(method,url,payload,identity=owner)=>app.inject({method,url,headers:{authorization:`Bearer ${identity.token}`},...(payload===undefined?{}:{payload})});
 async function check(name,run){stage=name;await run();report.checks.push({name,status:'passed'});console.log(`PASS ${name}`);}
@@ -60,14 +66,25 @@ try{
  });
  await check('desktop_opens_oldest_document_and_overview_delivery_use_complete_type_summary',async()=>{
   const address=await app.listen({host:'127.0.0.1',port:0}),{chromium}=await import('playwright');browser=await chromium.launch({channel:'msedge',headless:true});
-  const context=await browser.newContext({viewport:{width:1440,height:950},reducedMotion:'reduce'});await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);page=await context.newPage();page.setDefaultTimeout(10000);let errors=0;page.on('pageerror',()=>errors++);
+  const context=await browser.newContext({viewport:{width:1440,height:950},reducedMotion:'reduce'});await context.addInitScript(token=>localStorage.setItem('gongxu_token',token),owner.token);page=await context.newPage();page.setDefaultTimeout(10000);const verifyPage=watchLocalPage(page);
   await page.route('**/*',async route=>{const url=new URL(route.request().url());if(!local(url.href))return route.abort();if(!url.pathname.startsWith('/api/'))return route.continue();const response=await route.fetch({url:address+url.pathname.slice(4)+url.search,maxRedirects:0});await route.fulfill({response});});
-  report.browserStep='catalogue';await page.goto(`http://127.0.0.1:5173/projects/${projectId}/documents`);await page.getByText('读取时共 102 份 · 第 1 页 · 本页 20 份',{exact:true}).waitFor();
-  for(let i=2;i<=6;i++){await page.getByRole('button',{name:'下一页文档',exact:true}).click();await page.getByText(`读取时共 102 份 · 第 ${i} 页 · 本页 ${i===6?2:20} 份`,{exact:true}).waitFor();}
+  report.browserStep='catalogue';await page.goto(`http://127.0.0.1:5173/projects/${projectId}/documents`);
+  const paging=page.getByRole('group',{name:'文档目录分页'}), summary=paging.getByRole('status');
+  for(let i=1;i<=6;i++){
+   if(i>1)await paging.getByRole('button',{name:'下一页文档',exact:true}).click();
+   await summary.getByText('第 '+i+' 页',{exact:true}).waitFor();
+   await summary.getByText('共 102 份',{exact:true}).waitFor();
+   await summary.getByText('本页 '+(i===6?2:20)+' 份',{exact:true}).waitFor();
+  }
   await page.getByRole('button',{name:/API 说明文档/}).click();assert.equal(await page.locator('#doc-content').inputValue(),'人工修订合成API，尾部条件仍保留。');await page.screenshot({path:fileURLToPath(new URL('documents-last-page.png',directory))});
   report.browserStep='overview';await page.goto(`http://127.0.0.1:5173/projects/${projectId}`);await page.waitForFunction(()=>document.querySelector('.pulse-stats > div:nth-child(4) strong')?.textContent.replace(/\s/g,'')==='2/6');
   assert.match(await page.locator('.pulse-document-list li').filter({hasText:'API 说明'}).innerText(),/已保存/);assert.match(await page.locator('.pulse-document-list li').filter({hasText:'软件设计'}).innerText(),/待补充/);await page.screenshot({path:fileURLToPath(new URL('overview-complete-document-types.png',directory))});
-  report.browserStep='delivery';await page.goto('http://127.0.0.1:5173/delivery');await page.getByText(/2 类当前需求文档已保存（完整目录，各类最新一份）/).waitFor();assert.equal(errors,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);await context.close();page=null;
+  report.browserStep='delivery';await page.goto('http://127.0.0.1:5173/delivery');await page.locator('.delivery-evidence').getByText(/2 类当前需求文档已保存（完整目录，各类最新一份）/).waitFor();
+  const summaryRows=page.locator('.delivery-summary .delivery-doc-row');
+  assert.equal(await summaryRows.count(),6);
+  assert.equal(await summaryRows.filter({hasText:'已保存'}).count(),2);
+  assert.match(await summaryRows.filter({hasText:'API 说明'}).innerText(),/已保存/);
+  verifyPage();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);await context.close();page=null;
  });
  await check('new_confirmed_requirement_has_no_inherited_documents_while_history_remains_accessible',async()=>{
   const next=await makeVersion('新版尚无文档，不继承旧版准备状态。');const current=(await call('GET',endpoint()+'?summaryOnly=true')).json();assert.equal(current.evidence.requirementVersionId,next);assert.deepEqual(current.documents,[]);assert.equal(current.page.total,102);

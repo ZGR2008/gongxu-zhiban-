@@ -1,5 +1,6 @@
 /** Import provenance is separate from a test's later execution result. */
 export function materialSourceLabel(modelName?: string | null): string {
+  if (modelName === 'local-readonly-sample') return '本机只读教学样例 · 未调用平台模型';
   if (modelName === 'demo-material-import-v1') {
     return '演示资料导入 · AI 辅助编写 · 未调用平台模型 · 待人工审核';
   }

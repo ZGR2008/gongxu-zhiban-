@@ -8,6 +8,7 @@ import './components/evidence-views.css';
 import './components/plan-map.css';
 import './components/file-drop-zone.css';
 import './pages/teaching.css';
+import './components/workspace-motion.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode><App /></React.StrictMode>,

@@ -34,6 +34,14 @@ export function compareLines(before: string, after: string) {
   return { rows, coarse, added: rows.filter(row => row.kind === 'added').length, removed: rows.filter(row => row.kind === 'removed').length };
 }
 
+/** Stable object key order keeps PostgreSQL JSONB key order out of line changes. */
+export function snapshotText(value: unknown): string {
+  return JSON.stringify(value, (_key,item)=>{
+    if(!item||typeof item!=='object'||Array.isArray(item))return item;
+    return Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]]));
+  },2)??'';
+}
+
 export function requirementText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (content && typeof content === 'object' && 'text' in content && typeof content.text === 'string') return content.text;

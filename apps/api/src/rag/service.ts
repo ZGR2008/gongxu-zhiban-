@@ -45,7 +45,7 @@ export async function savePages(pool: Pool, ownerId: string, name: string, media
     const doc = await client.query(`INSERT INTO knowledge_documents(owner_id,name,media_type,status) VALUES ($1,$2,$3,'awaiting_embedding') RETURNING id`, [ownerId, name, mediaType]);
     const id: string = doc.rows[0].id;
     for (let index = 0; index < chunks.length; index++) {
-      await client.query(`INSERT INTO knowledge_chunks(document_id,position,page,content) VALUES ($1,$2,$3,$4)`, [id, index, chunks[index].page, chunks[index].content]);
+      await client.query(`INSERT INTO knowledge_chunks(document_id,position,page,content,start_offset,end_offset) VALUES ($1,$2,$3,$4,$5,$6)`, [id,index,chunks[index].page,chunks[index].content,chunks[index].startOffset,chunks[index].endOffset]);
     }
     await client.query('COMMIT');
     return { id, chunks: chunks.length, status: 'awaiting_embedding' };
@@ -54,6 +54,7 @@ export async function savePages(pool: Pool, ownerId: string, name: string, media
 
 /** Build vectors for saved chunks; failed calls leave the text intact. */
 export async function indexDocument(pool: Pool, ownerId: string|null, id: string, config: EmbeddingConfig, options:EmbeddingOptions & {authorizeCommit?:(db:PoolClient)=>Promise<void>}={}) {
+  if(options.signal?.aborted)throw aborted(options.signal);
   const doc = await pool.query(`SELECT id FROM knowledge_documents WHERE id=$1 AND owner_id IS NOT DISTINCT FROM $2::uuid`, [id, ownerId]);
   if (!doc.rowCount) return null;
   const result = await pool.query(`SELECT id,content FROM knowledge_chunks WHERE document_id=$1 ORDER BY position`, [id]);
@@ -64,20 +65,23 @@ export async function indexDocument(pool: Pool, ownerId: string|null, id: string
     vectors.push(...await createEmbeddings(result.rows.slice(offset, offset + 32).map((row) => row.content as string), config,fetch,options));
   }
   if (vectors.some((vector) => vector.length !== vectors[0].length)) throw new EmbeddingError('Inconsistent embedding dimensions');
+  if(options.signal?.aborted)throw aborted(options.signal);
   const client = await pool.connect();
   try {
-    if(options.signal?.aborted)throw aborted(options.signal);
     await client.query('BEGIN');
+    if(options.signal?.aborted)throw aborted(options.signal);
     // Recheck public maintenance authorization after slow inference and in the write transaction.
     await options.authorizeCommit?.(client);
     const owned = await client.query('SELECT id FROM knowledge_documents WHERE id=$1 AND owner_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE', [id, ownerId]);
     if (!owned.rowCount) { await client.query('ROLLBACK'); return null; }
     for (let index = 0; index < result.rows.length; index++) {
+      if(options.signal?.aborted)throw aborted(options.signal);
       await client.query(`UPDATE knowledge_chunks SET embedding_model=$3,embedding=$4::vector WHERE id=$1 AND document_id=$2`,
         [result.rows[index].id, id, modelId(config), `[${vectors[index].join(',')}]`]);
     }
     if(options.signal?.aborted)throw aborted(options.signal);
     await client.query(`UPDATE knowledge_documents SET status='ready' WHERE id=$1 AND owner_id IS NOT DISTINCT FROM $2::uuid`, [id, ownerId]);
+    if(options.signal?.aborted)throw aborted(options.signal);
     await client.query('COMMIT');
     return { id, chunks: result.rows.length, status: 'ready' };
   } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
@@ -86,7 +90,7 @@ export async function indexDocument(pool: Pool, ownerId: string|null, id: string
 export async function retrieveKnowledge(pool: Pool, ownerId: string, question: string, config: EmbeddingConfig, options:EmbeddingOptions={}) {
   const [vector] = await createEmbeddings([question], config,fetch,options);
   if(options.signal?.aborted)throw aborted(options.signal);
-  return searchKnowledge({ query: async (sql, values) => pool.query(sql, values) }, ownerId, modelId(config), vector);
+  return searchKnowledge({ query: async (sql, values) => pool.query(sql, values) }, ownerId, modelId(config), vector,5,0.5,question);
 }
 
 export { EmbeddingError };

@@ -96,10 +96,13 @@ async function scenario(name,work){
   let status=200,body={};
   if(path==='/health')body={status:'ok',service:'gongxu-api'};
   else if(path==='/ready')body={status:'ready'};
-  else if(path==='/ai/status')body={configured:false};
+  else if(path==='/ai/status')body=state.aiConfigured?{configured:true,model:'controlled-fixture'}:{configured:false};
+  else if(path==='/teaching/me')body={roles:['student']};
+  else if(/^\/projects\/[^/]+\/classroom-status$/.test(path))body={classroom:null};
+  else if(path==='/knowledge/public')body={documents:[],total:0,hasMore:false};
   else if(path==='/growth'){
    const scope=url.searchParams.get('scope')??'current';state.growthReads=(state.growthReads??0)+1;
-   body={scope:state.growthResponseScope??scope,counts:{projects:2,confirmedRequirements:scope==='history'?3:2,tasks:{total:scope==='history'?4:2,todo:1,doing:1,review:0,done:scope==='history'?1:0,blocked:scope==='history'?1:0},codeReviews:1,syntaxFindings:0,testCases:scope==='history'?4:2,testExecutions:{total:scope==='history'?2:0,passed:scope==='history'?1:0,failed:scope==='history'?1:0,blocked:0}},events:[],recommendations:scope==='history'?[]:[{code:'unexecuted',text:'合成当前版本建议',evidence:'本次范围内仍未执行'}],disclaimer:scope==='history'?'历史累计不代表当前验收':'当前确认版本，不计旧结果'};
+   body={scope:state.growthResponseScope??scope,coverage:{requirementsProjects:2,reviewedProjects:1},counts:{projects:2,confirmedRequirements:scope==='history'?3:2,tasks:{total:scope==='history'?4:2,todo:1,doing:1,review:0,done:scope==='history'?1:0,blocked:scope==='history'?1:0},codeReviews:1,syntaxFindings:0,testCases:scope==='history'?4:2,testExecutions:{total:scope==='history'?2:0,passed:scope==='history'?1:0,failed:scope==='history'?1:0,blocked:0}},events:[],recommendations:scope==='history'?[]:[{code:'unexecuted',text:'合成当前版本建议',evidence:'本次范围内仍未执行'}],disclaimer:scope==='history'?'历史累计不代表当前验收':'当前确认版本，不计旧结果'};
    await new Promise(r=>setTimeout(r,state.growthDelay?.(scope)??0));if(state.growthFail){status=503;body={error:'database_unavailable'};}
   }
   else if(path==='/auth/logout'){state.logoutRequests=(state.logoutRequests??0)+1;body={ok:true};}
@@ -205,11 +208,38 @@ async function scenario(name,work){
 }
 async function routeTo(page,id){await page.evaluate(path=>{history.pushState({},'',path);dispatchEvent(new PopStateEvent('popstate'));},`/projects/${id}/requirements`);}
 async function waitFor(check){for(let i=0;i<100;i++){if(await check())return;await new Promise(resolve=>setTimeout(resolve,20));}throw Error('Fixture request not observed');}
+async function setCode(page,value){
+ const editor=page.locator('.cm-content[contenteditable=true]');
+ await editor.click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.insertText(value);
+ // CodeMirror virtualizes long lines. Check the editor model's counter even outside the viewport.
+ await page.locator('.code-review-layout .editor-meta').getByText(value.length.toLocaleString('zh-CN')+' / 50,000 字符',{exact:true}).waitFor();
+ if(value.length<1000)await waitFor(async()=>await editor.textContent()===value);
+}
+async function openCase(row){
+ const trigger=row.locator('.case-toggle');
+ await trigger.waitFor();
+ if(await trigger.getAttribute('aria-expanded')==='false')await trigger.click();
+ await row.locator('.execution-box').waitFor();
+}
+async function documentPage(page,total,index,size){
+ const fields=page.locator('.document-page-counts > span');
+ await waitFor(async()=>await fields.nth(1).textContent({timeout:3000})==='第 '+index+' 页');
+ assert.deepEqual(await fields.allTextContents(),['共 '+total+' 份','第 '+index+' 页','本页 '+size+' 份']);
+}
 function casePageFixture(state,count=201){
  state.detailOverride={project:project(A),requirements:[{id:RA,version:2,status:'confirmed',content:'完整测试统计 · 合成',createdAt:now}]};
  state.cases=Array.from({length:count},(_,i)=>({id:`fixture-case-${i}`,title:i===count-1?'末页失败不能被隐藏':`分页合成用例 ${i+1}`,requirementVersionId:RA,category:'normal',revision:1,preconditions:'独立合成资料',steps:'人工检查',expected:'保留真实记录',result:i===count-1?'failed':'passed',executionNote:'合成记录，不是真实产品测试证据',executedAt:now}));
 }
-async function openPairReview(page){const details=page.locator('.trace-advanced');await details.waitFor();if(!await details.evaluate(node=>node.open))await details.locator('summary').click();}
+async function openPairReview(page){
+ const disclosure=page.locator('.trace-disclosure');
+ if(new URL(page.url()).pathname.endsWith('/tests')){
+  await disclosure.waitFor();
+  if(await disclosure.getAttribute('aria-expanded')==='false')await disclosure.click();
+ }
+ const details=page.locator('.trace-advanced');
+ await details.waitFor();
+ if(!await details.evaluate(node=>node.open))await details.locator('summary').click();
+}
 function segmentFixture(state){state.segmentData={versionId:RA,versionNumber:1,current:true,sourceHash:'c'.repeat(64),sourceLength:4008,generationEnabled:false,scope:'合成完整原文分段，未调用模型',segments:[{key:'SEG-'+'a'.repeat(20),part:1,start:0,end:4000,content:'第一段合成上下文。'.padEnd(4000,'。'),sourceHash:'a'.repeat(64),itemKeys:['REQ-fixture'],crossBoundaryKeys:['REQ-fixture']},{key:'SEG-'+'b'.repeat(20),part:2,start:4000,end:4008,content:'尾部禁止自行审批',sourceHash:'b'.repeat(64),itemKeys:['REQ-tail'],crossBoundaryKeys:[]}],reviews:[]};}
 function traceFixture(state){
  const test={id:RB,title:'合成配对用例',requirementVersionId:RA,category:'normal',revision:1,preconditions:'',steps:'核对登记',expected:'审批留存',result:'not_run',executionNote:'',executedAt:null};
@@ -222,7 +252,7 @@ async function auditAccessibility(page,name){
   await document.fonts.ready;
   return window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}});
  });
- report.accessibility??={tool:result.testEngine,scope:'WCAG 2.0/2.1 A/AA rules supported by axe; REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b content only; not a conformance claim',screens:[]};
+ report.accessibility??={tool:result.testEngine,scope:'WCAG 2.0/2.1 A/AA rules supported by axe; synthetic content only; not a conformance claim',screens:[]};
  const compact=rows=>rows.map(row=>({id:row.id,impact:row.impact,description:row.description,helpUrl:row.helpUrl,nodes:row.nodes.map(node=>({target:node.target,html:node.html,failureSummary:node.failureSummary,checks:[...node.any,...node.all,...node.none].map(check=>({id:check.id,message:check.message,data:check.data}))}))}));
  report.accessibility.screens.push({name,url:new URL(page.url()).pathname,violations:compact(result.violations),incomplete:compact(result.incomplete),passedRuleCount:result.passes.length,inapplicableRuleCount:result.inapplicable.length});
  await page.screenshot({path:new URL(`${name}.png`,directory).pathname.replace(/^\/([A-Za-z]:)/,'$1'),fullPage:true});
@@ -233,7 +263,7 @@ try{
  const accessibilityScreens=[
   ['dashboard','/dashboard','.project-info strong'],['projects','/projects','.project-info strong'],
   ['missions','/missions','.mission-library'],['runs','/runs','#runs-project'],['delivery','/delivery','#delivery-project'],
-  ['knowledge','/knowledge','#knowledge-name'],['growth','/growth','.growth-stats'],
+  ['knowledge','/knowledge','#knowledge-name'],['growth','/growth','.growth-coverage'],
   ['overview',`/projects/${A}`,'#pulse-title'],['requirements',`/projects/${A}/requirements`,'#requirement'],
   ['agent',`/projects/${A}/agent`,'.confirmed-task-panel'],['reviews',`/projects/${A}/reviews`,'#code-input'],
   ['tests',`/projects/${A}/tests`,'.case-item'],['documents',`/projects/${A}/documents`,'#doc-content'],
@@ -247,7 +277,7 @@ try{
   await page.getByRole('link',{name:'知识库',exact:true}).first().click();await page.waitForURL('**/knowledge');
  });
  await scenario('v5_long_plan_explicit_review_and_charge_consent_gate',async(page,state)=>{
-  const {pack}=longPlanningFixture(state,A,RA);await page.goto(`${origin.origin}/projects/${A}/agent`);await page.getByRole('button',{name:'展开分段规划',exact:true}).click();
+  state.aiConfigured=true;const {pack}=longPlanningFixture(state,A,RA);await page.goto(`${origin.origin}/projects/${A}/agent`);await page.getByRole('button',{name:'展开分段规划',exact:true}).click();
   const launch=page.getByRole('button',{name:'启动分段规划',exact:true});await launch.waitFor();assert.equal(await launch.isDisabled(),true);
   for(let i=0;i<3;i++){await page.locator('.long-condition > summary').nth(i).click();await page.getByLabel(`条件${i+1}分类`,{exact:true}).selectOption('acceptance');}
   await page.getByRole('button',{name:'保存拆分草稿',exact:true}).click();await page.getByText('拆分草稿已保存，旧审核已失效。请检查原文覆盖和跨段条件。',{exact:true}).waitFor();
@@ -255,7 +285,7 @@ try{
   await page.getByLabel(/我理解启动或恢复/).check();await launch.click();await page.getByText('作业已入队，请查看真实片段状态。',{exact:true}).waitFor();assert.equal(state.writes.filter(w=>w.path.endsWith('/long-plans')).length,1);assert.equal(pack.reviewed_revision,pack.revision);
  });
  await scenario('v5_long_plan_uncertain_result_requires_explicit_recovery_and_desktop_layout',async(page,state)=>{
-  longPlanningFixture(state,A,RA,{job:true});await page.goto(`${origin.origin}/projects/${A}/agent`);await page.getByRole('button',{name:'展开分段规划',exact:true}).click();await page.getByText('结果未知，可能已计费',{exact:true}).waitFor();const resume=page.getByRole('button',{name:'恢复未完成片段',exact:true});assert.equal(await resume.isDisabled(),true);
+  state.aiConfigured=true;longPlanningFixture(state,A,RA,{job:true});await page.goto(`${origin.origin}/projects/${A}/agent`);await page.getByRole('button',{name:'展开分段规划',exact:true}).click();await page.getByText('结果未知，可能已计费',{exact:true}).waitFor();const resume=page.getByRole('button',{name:'恢复未完成片段',exact:true});assert.equal(await resume.isDisabled(),true);
   await page.getByLabel(/我理解启动或恢复/).check();assert.equal(await resume.isDisabled(),true);await page.getByText('片段恢复：人工修正或准备重试',{exact:true}).click();await page.getByLabel('处理原因',{exact:true}).fill('已经核对未知结果，明确接受再次请求可能重复计费。');await page.getByLabel(/我已核对未知结果/).check();await page.getByRole('button',{name:'将此段准备为重试',exact:true}).click();await page.getByText('重试已准备，尚未发送模型请求；主动恢复后才会调用。',{exact:true}).waitFor();assert.equal(state.writes.length,1);assert.equal(state.writes[0].path.endsWith('/retry-part'),true);
   for(const [width,height] of [[1366,768],[1920,1080],[1000,750]]){await page.setViewportSize({width,height});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);}
   await page.getByRole('button',{name:'刷新方案与作业',exact:true}).focus();assert.equal(await page.evaluate(()=>document.activeElement.textContent),'刷新方案与作业');
@@ -280,7 +310,11 @@ try{
   await page.getByText('高级编辑：合并任务、依赖与条件关联',{exact:true}).click();
   const editor=JSON.parse(await page.getByLabel('合并计划JSON',{exact:true}).inputValue());assert.equal(editor.tasks.length,86);assert.deepEqual(editor,saved.draft);assert.equal(state.writes.length,0);assert.equal(state.errors.length,0);
  });
- await scenario('accessibility_v5_long_planning',async(page,state)=>{longPlanningFixture(state,A,RA,{job:true});await page.goto(`${origin.origin}/projects/${A}/agent`);await page.getByRole('button',{name:'展开分段规划',exact:true}).click();await page.getByText('结果未知，可能已计费',{exact:true}).waitFor();await auditAccessibility(page,'accessibility_v5_long_planning');});
+ await scenario('accessibility_v5_long_planning',async(page,state)=>{longPlanningFixture(state,A,RA,{job:true});await page.goto(`${origin.origin}/projects/${A}/agent`);await page.getByRole('button',{name:'展开分段规划',exact:true}).click();await page.getByText('结果未知，可能已计费',{exact:true}).waitFor();
+  const details=page.getByRole('group',{name:'分段作业详情',exact:true});
+  await details.getByRole('region',{name:'片段状态表',exact:true}).getByRole('table').waitFor();
+  await auditAccessibility(page,'accessibility_v5_long_planning');
+ });
  await scenario('v5_long_plan_invalid_editable_merge_keeps_editor_instead_of_crashing',async(page,state)=>{
   const {detail}=longPlanningFixture(state,A,RA,{job:true});detail.job.status='awaiting_review';detail.job.merge_draft={tasks:[{key:'T1',title:{invalid:true},description:null,conditionIds:[{}]}]};detail.audit={errors:[{key:'bad',code:'merge_schema',message:'合并草案结构不完整',conditionIds:[],taskKeys:[]}],warnings:[]};
   await page.goto(`${origin.origin}/projects/${A}/agent`);await page.getByRole('button',{name:'展开分段规划',exact:true}).click();await page.getByText('合并草案结构不完整',{exact:true}).waitFor();await page.getByText('高级编辑：合并任务、依赖与条件关联',{exact:true}).click();assert.ok((await page.getByLabel('合并计划JSON',{exact:true}).inputValue()).includes('invalid'));assert.equal(state.errors.length,0);
@@ -289,7 +323,7 @@ try{
   state.makeDetail=id=>({...detail(id),requirements:[{...detail(id).requirements[0],status:'confirmed'}]});
   state.cases=[{id:RB,requirementVersionId:RA,category:'normal',title:'并发登记合成用例',revision:1,executionRevision:0,preconditions:'',steps:'独立核对',expected:'记录准确',result:'not_run',executionNote:'',executedAt:null}];state.enforceExecutionRevision=true;
   await page.goto(`${origin.origin}/projects/${A}/tests`);const card=page.locator('.case-item').filter({hasText:'并发登记合成用例'});
-  await card.getByLabel('人工执行结果',{exact:true}).selectOption('passed');await card.getByLabel('执行说明 / 证据',{exact:true}).fill('窗口B保留的人工记录');
+  await openCase(card);await card.getByLabel('人工执行结果',{exact:true}).selectOption('passed');await card.getByLabel('执行说明 / 证据',{exact:true}).fill('窗口B保留的人工记录');
   state.cases[0]={...state.cases[0],executionRevision:1,result:'failed',executionNote:'窗口A已登记失败',executedAt:now};
   await card.getByRole('button',{name:'保存执行结果',exact:true}).click();await card.getByRole('button',{name:'读取最新记录以比较',exact:true}).waitFor();assert.equal(await card.getByLabel('执行说明 / 证据',{exact:true}).inputValue(),'窗口B保留的人工记录');
   state.caseReadFails=true;await card.getByRole('button',{name:'读取最新记录以比较',exact:true}).click();await card.getByRole('alert').filter({hasText:'数据服务暂不可用'}).waitFor();assert.equal(state.cases[0].result,'failed');
@@ -298,17 +332,17 @@ try{
  });
  await scenario('v4_mission_name_navigation_guard_cancel_and_failed_save',async(page,state)=>{
   await page.goto(`${origin.origin}/missions/campus-books`);await page.getByLabel('实训项目名称',{exact:true}).fill('尚未创建的任务项目');
-  await page.getByRole('button',{name:'← 返回实训任务库',exact:true}).click();const guard=page.getByRole('dialog',{name:'保留未保存的编辑'});await guard.waitFor();
+  await page.getByRole('button',{name:'返回实训任务库',exact:true}).click();const guard=page.getByRole('dialog',{name:'保留未保存的编辑'});await guard.waitFor();
   await guard.getByRole('button',{name:'留在此页',exact:true}).click();assert.equal(await page.getByLabel('实训项目名称',{exact:true}).inputValue(),'尚未创建的任务项目');
-  state.failCreate=true;await page.getByRole('button',{name:'← 返回实训任务库',exact:true}).click();await guard.getByRole('button',{name:'保存并继续',exact:true}).click();await guard.getByRole('alert').waitFor();
+  state.failCreate=true;await page.getByRole('button',{name:'返回实训任务库',exact:true}).click();await guard.getByRole('button',{name:'保存并继续',exact:true}).click();await guard.getByRole('alert').waitFor();
   assert.match(page.url(),/\/missions\/campus-books$/);assert.equal(await page.getByLabel('实训项目名称',{exact:true}).inputValue(),'尚未创建的任务项目');
   await guard.getByRole('button',{name:'留在此页',exact:true}).click();state.failCreate=false;
-  await page.getByRole('button',{name:'← 返回实训任务库',exact:true}).click();await guard.getByRole('button',{name:'保存并继续',exact:true}).click();await page.waitForURL('**/missions');assert.equal(state.writes.length,2);
+  await page.getByRole('button',{name:'返回实训任务库',exact:true}).click();await guard.getByRole('button',{name:'保存并继续',exact:true}).click();await page.waitForURL('**/missions');assert.equal(state.writes.length,2);
  });
  await scenario('v4_mission_late_create_does_not_steal_navigation_after_leave_and_return',async(page,state)=>{
   let release;state.createGate=new Promise(resolve=>{release=resolve;});
   try{await page.goto(`${origin.origin}/missions/campus-books`);await page.getByRole('button',{name:/以此任务创建项目/}).click();await waitFor(()=>state.writes.length===1);
-   await page.getByRole('button',{name:'← 返回实训任务库',exact:true}).click();const guard=page.getByRole('dialog',{name:'保留未保存的编辑'});if(await guard.isVisible())await guard.getByRole('button',{name:'放弃并继续',exact:true}).click();
+   await page.getByRole('button',{name:'返回实训任务库',exact:true}).click();const guard=page.getByRole('dialog',{name:'保留未保存的编辑'});if(await guard.isVisible())await guard.getByRole('button',{name:'放弃并继续',exact:true}).click();
    await page.waitForURL('**/missions');await page.locator('a[href="/missions/campus-books"]').click();await page.getByLabel('实训项目名称',{exact:true}).fill('返回后新的本地名称');
    release();await waitFor(()=>Object.keys(state.createdProjects??{}).length===1);await page.waitForTimeout(180);
    assert.match(page.url(),/\/missions\/campus-books$/);assert.equal(await page.getByLabel('实训项目名称',{exact:true}).inputValue(),'返回后新的本地名称');assert.equal(state.writes.length,1);
@@ -334,7 +368,7 @@ try{
    release();await dialog.getByRole('alert').waitFor();assert.equal(await dialog.getByText('没有匹配项，试试项目名称或模块名称。',{exact:true}).count(),0);
    state.projectListGate=null;state.projectListFail=false;await dialog.getByRole('button',{name:'重新读取项目目录',exact:true}).click();await dialog.getByRole('button',{name:/受控项目 B/}).waitFor();assert.equal(state.projectListReads,2);
    await dialog.getByLabel('搜索页面、项目与操作',{exact:true}).fill('没有这个名称的合成查询');await dialog.getByText('没有匹配项，试试项目名称或模块名称。',{exact:true}).waitFor();
-   await page.keyboard.press('Escape');assert.equal(await dialog.isVisible(),false);
+   await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(await dialog.isVisible(),false);
   }finally{release();}
  });
  await scenario('v4_quick_navigation_old_account_catalogue_cannot_fill_new_session',async(page,state)=>{
@@ -360,7 +394,10 @@ try{
   await page.goto(`${origin.origin}/projects/${A}/requirements`);await page.getByRole('group',{name:'关联准备'}).waitFor();await auditAccessibility(page,'accessibility_trace_preparation');
  });
  await scenario('accessibility_v4_expanded_evidence',async(page,state)=>{traceFixture(state);await page.goto(`${origin.origin}/projects/${A}/tests`);await openPairReview(page);await auditAccessibility(page,'accessibility_v4_expanded_evidence');});
- await scenario('accessibility_v4_segment_review',async(page,state)=>{traceFixture(state);segmentFixture(state);await page.goto(`${origin.origin}/projects/${A}/requirements`);await page.getByRole('button',{name:'分段审阅完整原文 →'}).click();await page.getByLabel('分段审核说明').waitFor();await auditAccessibility(page,'accessibility_v4_segment_review');});
+ await scenario('accessibility_v4_segment_review',async(page,state)=>{traceFixture(state);segmentFixture(state);await page.goto(`${origin.origin}/projects/${A}/requirements`);await page.getByRole('button',{name:'分段审阅完整原文 →'}).click();await page.getByLabel('分段审核说明').waitFor();
+  await page.getByRole('region',{name:'完整分段原文',exact:true}).waitFor();
+  await auditAccessibility(page,'accessibility_v4_segment_review');
+ });
  await scenario('accessibility_rag_insufficient_candidates',async(page,state)=>{
   state.answerResponse={answer:'合成缺口：请补充对应版本的资料。',reason:'insufficient_evidence',sources:[],candidates:[{id:RA,document_name:'合成候选资料',content:'这只是供核对的候选内容。',page:1,distance:0.1}]};
   await page.goto(`${origin.origin}/knowledge`);await page.getByLabel('检索问题').fill('合成资料外的问题');await page.getByRole('button',{name:/知识增强回答/}).click();await page.getByText('资料不足（模型判断）',{exact:true}).waitFor();await auditAccessibility(page,'accessibility_rag_insufficient_candidates');
@@ -455,20 +492,36 @@ try{
    await routeTo(page,B);await waitFor(()=>state.detailCounts[B]>0);await page.locator('#requirement').waitFor();assert.equal(await page.locator('#requirement').inputValue(),'# B项目原文\n\nB的验收条件');await page.getByRole('button',{name:'预览',exact:true}).click();assert.equal(await page.locator('.rich-content-fallback').innerText(),'# B项目原文\n\nB的验收条件');release();await page.getByRole('region',{name:'文档预览'}).getByRole('heading',{name:'B项目原文',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'A项目原文',exact:true}).count(),0);assert.equal(await page.locator('#requirement').inputValue(),'# B项目原文\n\nB的验收条件');
   }finally{release();}
  });
+ await scenario('requirement_analysis_limit_never_disables_manual_save',async(page,state)=>{
+  state.aiConfigured=true;
+  await page.goto(`${origin.origin}/projects/${A}/requirements`);
+  const input=page.locator('#requirement'),analysis=page.getByRole('button',{name:'AI 分析',exact:true});
+  await input.fill('文'.repeat(9998)+'📚');
+  assert.match(await page.locator('#analysis-limits').innerText(),/草稿最多 50,000/);
+  await waitFor(()=>analysis.isEnabled());
+  await input.fill('文'.repeat(9999)+'📚');
+  assert.ok(await analysis.isDisabled());
+  assert.match(await page.locator('#analysis-limits').innerText(),/已超出 AI 分析/);
+  await input.fill('文'.repeat(20001));
+  assert.match(await page.locator('#analysis-limits').innerText(),/分段规划/);
+  assert.ok(await page.getByRole('button',{name:'保存需求草稿',exact:true}).isEnabled());
+  assert.equal((await input.inputValue()).length,20001);
+  assert.equal(state.writes.length,0);
+ });
  await scenario('growth_scope_fast_switch_discards_late_history_and_hides_old_statistics',async(page,state)=>{
-  await page.goto(`${origin.origin}/growth`);await page.getByRole('heading',{name:'当前版本任务进度',exact:true}).waitFor();assert.ok((await page.getByRole('region',{name:'任务进度',exact:true}).innerText()).includes('共 2 项'));
+  await page.goto(`${origin.origin}/growth`);await page.getByRole('heading',{name:'当前版本任务进度',exact:true}).waitFor();assert.ok((await page.getByRole('region',{name:'任务与人工登记',exact:true}).innerText()).includes('完成 0 / 2 项任务'));
   state.growthDelay=scope=>scope==='history'?450:0;const reads=state.growthReads;await page.getByLabel('任务与测试统计范围').selectOption('history');await waitFor(()=>state.growthReads>reads);
-  assert.equal(await page.locator('.growth-stats').count(),0);await page.getByLabel('任务与测试统计范围').selectOption('current');await page.getByRole('heading',{name:'当前版本任务进度',exact:true}).waitFor();await page.waitForTimeout(550);
-  assert.equal(await page.getByRole('heading',{name:'历史任务状态',exact:true}).count(),0);assert.ok((await page.getByRole('region',{name:'任务进度',exact:true}).innerText()).includes('共 2 项'));await page.getByText('合成当前版本建议',{exact:true}).waitFor();
+  assert.equal(await page.locator('.growth-coverage').count(),0);await page.getByLabel('任务与测试统计范围').selectOption('current');await page.getByRole('heading',{name:'当前版本任务进度',exact:true}).waitFor();await page.waitForTimeout(550);
+  assert.equal(await page.getByRole('heading',{name:'历史任务状态',exact:true}).count(),0);assert.ok((await page.getByRole('region',{name:'任务与人工登记',exact:true}).innerText()).includes('完成 0 / 2 项任务'));await page.getByText('合成当前版本建议',{exact:true}).waitFor();
  });
  await scenario('growth_scope_failure_and_mismatched_response_never_show_successful_statistics',async(page,state)=>{
-  await page.goto(`${origin.origin}/growth`);await page.locator('.growth-stats').waitFor();state.growthFail=true;
-  await page.getByLabel('任务与测试统计范围').selectOption('history');await page.getByRole('alert').waitFor();assert.equal(await page.locator('.growth-stats').count(),0);
-  state.growthFail=false;state.growthResponseScope='current';await page.getByRole('button',{name:'重试',exact:true}).click();await page.getByText('统计范围与本次选择不一致，请刷新后重试。',{exact:false}).waitFor();assert.equal(await page.locator('.growth-stats').count(),0);
-  state.growthResponseScope=null;await page.getByRole('button',{name:'重试',exact:true}).click();await page.getByRole('heading',{name:'历史任务状态',exact:true}).waitFor();assert.ok((await page.getByRole('region',{name:'任务进度',exact:true}).innerText()).includes('共 4 项'));assert.equal(await page.getByText('合成当前版本建议',{exact:true}).count(),0);
+  await page.goto(`${origin.origin}/growth`);await page.locator('.growth-coverage').waitFor();state.growthFail=true;
+  await page.getByLabel('任务与测试统计范围').selectOption('history');await page.getByRole('alert').waitFor();assert.equal(await page.locator('.growth-coverage').count(),0);
+  state.growthFail=false;state.growthResponseScope='current';await page.getByRole('button',{name:'重试',exact:true}).click();await page.getByText('统计范围与本次选择不一致，请刷新后重试。',{exact:false}).waitFor();assert.equal(await page.locator('.growth-coverage').count(),0);
+  state.growthResponseScope=null;await page.getByRole('button',{name:'重试',exact:true}).click();await page.getByRole('heading',{name:'历史任务状态',exact:true}).waitFor();assert.ok((await page.getByRole('region',{name:'任务与人工登记',exact:true}).innerText()).includes('完成 1 / 4 项任务'));assert.equal(await page.getByText('合成当前版本建议',{exact:true}).count(),0);
  });
  await scenario('growth_scope_keyboard_and_desktop_controls_remain_reachable',async(page)=>{
-  await page.goto(`${origin.origin}/growth`);const selection=page.getByLabel('任务与测试统计范围');await page.locator('.growth-stats').waitFor();
+  await page.goto(`${origin.origin}/growth`);const selection=page.getByLabel('任务与测试统计范围');await page.locator('.growth-coverage').waitFor();
   await selection.focus();await selection.press('ArrowDown');await selection.press('Enter');await page.getByRole('heading',{name:'历史任务状态',exact:true}).waitFor();assert.equal(await selection.evaluate(node=>document.activeElement===node),true);
   for(const [width,height,zoom]of [[1366,768,1],[1536,864,1.25],[1920,1080,1.5]]){
    await page.setViewportSize({width,height});await page.evaluate(z=>{document.documentElement.style.zoom=String(z);window.scrollTo(0,0);},zoom);
@@ -478,17 +531,17 @@ try{
  await scenario('code_review_sources_distinguish_supplied_context_history_and_unknown',async(page,state)=>{
   state.detailOverride={project:project(A),requirements:[{id:RA,version:2,status:'confirmed',content:'当前合成需求',createdAt:now}]};
   state.reviews=[{id:'source-review',language:'typescript',code:'const x = 1;',aiAdvice:'基于旧需求的合成建议，尚未验证',syntaxFindings:[],modelName:'fixture',createdAt:now,reviewContext:{schemaVersion:1,scope:'project',capturedAt:now,requirement:{id:RB,version:1,content:'历史需求原文必须能核对'},retrieval:{status:'retrieved',segments:[{part:1,start:0,end:12,sourceIds:[RB]}],sources:[{id:RB,documentName:'实际传入的合成资料',page:2,content:'原文片段：只允许审批者操作。',distance:.1}]}}},{id:'legacy-review',language:'javascript',code:'let x;',aiAdvice:'旧审查',syntaxFindings:[],modelName:'fixture',createdAt:now}];
-  await page.goto(`${origin.origin}/projects/${A}/reviews`);const sources=page.getByRole('region',{name:'本次审查依据'});await sources.getByText(/依据为历史需求/).waitFor();await sources.getByText(/核对提交时的完整需求/).click();await sources.getByText('历史需求原文必须能核对',{exact:true}).waitFor();await sources.getByText(/实际传入的合成资料/).click();await sources.getByText('原文片段：只允许审批者操作。',{exact:true}).waitFor();assert.equal(await sources.getByText(/并不证明模型实际引用/).count(),1);
-  await page.locator('.run-link').nth(1).click();await sources.getByText(/历史记录未保存来源快照/).waitFor();assert.equal(await sources.getByText(/依据为历史需求/).count(),0);
-  await page.locator('#review-scope').selectOption('code_only');await page.locator('#code-input').fill('const explicitScope = 1;');await page.getByRole('button',{name:'提交审查',exact:true}).click();await waitFor(()=>state.writes.some(row=>row.path.endsWith('/code-reviews')));const sent=state.writes.find(row=>row.path.endsWith('/code-reviews')).body;assert.equal(sent.context,'code_only');assert.equal(sent.requirementId,undefined);
+  await page.goto(`${origin.origin}/projects/${A}/reviews`);const sources=page.getByRole('region',{name:'本次审查依据'});await sources.getByText(/依据为历史需求/).waitFor();await sources.getByText(/核对提交时的完整需求/).click();await sources.getByText('历史需求原文必须能核对',{exact:true}).waitFor();await sources.getByText(/实际传入的合成资料/).waitFor();await sources.getByText('原文片段：只允许审批者操作。',{exact:true}).waitFor();assert.equal(await sources.getByText(/建议与来源的对应关系须人工复核/).count(),1);
+  await page.locator('.review-reading-tabs [data-mode=history]').click();await page.locator('.review-read-column .run-link').nth(1).click();await sources.getByText(/历史记录未保存来源快照/).waitFor();assert.equal(await sources.getByText(/依据为历史需求/).count(),0);
+  await page.locator('#review-scope').selectOption('code_only');await setCode(page,'const explicitScope = 1;');await page.getByRole('button',{name:'提交审查',exact:true}).click();await waitFor(()=>state.writes.some(row=>row.path.endsWith('/code-reviews')));const sent=state.writes.find(row=>row.path.endsWith('/code-reviews')).body;assert.equal(sent.context,'code_only');assert.equal(sent.requirementId,undefined);
  });
  await scenario('code_review_cancellation_keeps_draft_and_ignores_late_advice',async(page,state)=>{
-  state.reviewDelay=600;await page.goto(`${origin.origin}/projects/${A}/reviews`);await page.locator('#code-input').fill('const retained = 1;');await page.getByRole('button',{name:'提交审查',exact:true}).click();await waitFor(()=>state.writes.some(row=>row.path.endsWith('/code-reviews')));
-  await page.getByRole('button',{name:'取消审查等待',exact:true}).click();await page.waitForTimeout(750);assert.equal(await page.getByText('新的合成审查建议',{exact:true}).count(),0);assert.equal(await page.locator('#code-input').inputValue(),'const retained = 1;');await page.getByText(/本地等待已取消/).waitFor();assert.equal(state.codeDraft.code,'const retained = 1;');
+  state.reviewDelay=600;await page.goto(`${origin.origin}/projects/${A}/reviews`);await setCode(page,'const retained = 1;');await page.getByRole('button',{name:'提交审查',exact:true}).click();await waitFor(()=>state.writes.some(row=>row.path.endsWith('/code-reviews')));
+  await page.getByRole('button',{name:'取消生成',exact:true}).click();await page.waitForTimeout(750);assert.equal(await page.getByText('新的合成审查建议',{exact:true}).count(),0);assert.equal(await page.locator('.cm-content').innerText(),'const retained = 1;');await page.getByText(/已取消本地生成等待/).waitFor();assert.equal(state.codeDraft.code,'const retained = 1;');
  });
  await scenario('code_draft_save_and_leave_checks_committed_state_under_cpu_throttle',async(page,state)=>{
   const session=await page.context().newCDPSession(page);await session.send('Emulation.setCPUThrottlingRate',{rate:4});page.setDefaultTimeout(12000);
-  try{await page.goto(`${origin.origin}/projects/${A}/reviews`);await page.locator('#code-input').fill('const committedSnapshot = 1;');await page.getByRole('link',{name:'知识库',exact:true}).first().click();
+  try{await page.goto(`${origin.origin}/projects/${A}/reviews`);await setCode(page,'const committedSnapshot = 1;');await page.getByRole('link',{name:'知识库',exact:true}).first().click();
    await page.getByRole('dialog',{name:'保留未保存的编辑'}).getByRole('button',{name:'保存并继续'}).click();await page.waitForURL('**/knowledge');assert.equal(state.writes.length,1);assert.equal(state.codeDraft.code,'const committedSnapshot = 1;');assert.ok(state.writes[0].path.endsWith('/code-draft'));
   }finally{await session.send('Emulation.setCPUThrottlingRate',{rate:1});await session.detach();}
  });
@@ -521,7 +574,7 @@ try{
  await scenario('session_new_account_cannot_see_previous_project_cache',async(page,state)=>{
   await page.goto(`${origin.origin}/dashboard`);await page.locator('.project-explorer').getByText('受控项目 A',{exact:true}).waitFor();
   await page.getByRole('link',{name:'知识库',exact:true}).first().click();await page.locator('#knowledge-name').waitFor();await page.getByRole('button',{name:/退出登录/}).click();await page.locator('#email').waitFor();
-  state.projectList=[project(B)];await page.locator('#email').fill('REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b-b@example.invalid');await page.locator('#password').fill('fixture-password-only');await page.getByRole('button',{name:/登录工作空间/}).click();await page.locator('#knowledge-name').waitFor();
+  state.projectList=[project(B)];await page.locator('#email').fill('synthetic-b@example.invalid');await page.locator('#password').fill('fixture-password-only');await page.getByRole('button',{name:/登录工作空间/}).click();await page.locator('#knowledge-name').waitFor();
   await page.keyboard.press('Control+k');await page.locator('#quick-nav-query').fill('受控项目 A');assert.equal(await page.locator('.quick-nav-results').getByText('受控项目 A',{exact:true}).count(),0);
  });
  await scenario('session_storage_change_invalidates_old_editor_and_late_response',async(page,state)=>{
@@ -541,25 +594,29 @@ try{
    await page.setViewportSize({width,height});await page.goto(`${origin.origin}/projects/${A}/reviews`);await page.locator('#code-input').waitFor();
    for(const name of ['保存代码草稿','提交审查']){const box=await page.getByRole('button',{name,exact:true}).boundingBox();assert.ok(box&&box.y>=0&&box.y+box.height<=height,`Primary action not initially visible at ${width}`);}
    await page.screenshot({path:new URL(`code-workspace-${width}.png`,directory).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
-   await page.locator('#code-input').fill('const longIdentifier = "'+'x'.repeat(40000)+'";');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),true);
+   const longLine='const longIdentifier'+width+' = "'+'x'.repeat(40000)+'";';
+   await setCode(page,longLine);
+   await page.getByRole('button',{name:'保存代码草稿',exact:true}).click();
+   await waitFor(()=>state.codeDraft?.code===longLine);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),true);
   }
  });
  await scenario('code_review_late_reply_preserves_selected_history_and_newer_draft',async(page,state)=>{
   state.reviewDelay=650;state.reviews=[RA,RB].map((id,i)=>({id,language:'typescript',code:'const old = 0;',syntaxFindings:[],aiAdvice:i?'历史B合成建议':'历史A合成建议',modelName:'fixture',createdAt:now}));
-  state.codeDraft={language:'typescript',code:'const saved = 0;',revision:1,updatedAt:now};await page.goto(`${origin.origin}/projects/${A}/reviews`);await page.locator('#code-input').fill('const submitted = 1;');
-  await page.locator('#code-input').evaluate(input=>{input.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));input.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});await waitFor(()=>state.writes.some(row=>row.path.endsWith('/code-reviews')));
-  await page.locator('.run-link').nth(1).click();await page.locator('#code-input').fill('const newest = 2;');await page.waitForTimeout(800);
-  assert.equal(await page.getByText('历史B合成建议',{exact:true}).count(),1);assert.equal(await page.locator('#code-input').inputValue(),'const newest = 2;');assert.equal(state.writes.filter(row=>row.path.endsWith('/code-reviews')).length,1);assert.equal(state.writes.find(row=>row.path.endsWith('/code-reviews')).body.code,'const submitted = 1;');
+  state.codeDraft={language:'typescript',code:'const saved = 0;',revision:1,updatedAt:now};await page.goto(`${origin.origin}/projects/${A}/reviews`);await setCode(page,'const submitted = 1;');
+  await page.locator('#code-input').evaluate(input=>{input.closest("form").dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));input.closest("form").dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});await waitFor(()=>state.writes.some(row=>row.path.endsWith('/code-reviews')));
+  await page.locator('.review-reading-tabs [data-mode=history]').click();await page.locator('.review-read-column .run-link').nth(1).click();await setCode(page,'const newest = 2;');await page.waitForTimeout(800);
+  assert.equal(await page.getByText('历史B合成建议',{exact:true}).count(),1);assert.equal(await page.locator('.cm-content').innerText(),'const newest = 2;');assert.equal(state.writes.filter(row=>row.path.endsWith('/code-reviews')).length,1);assert.equal(state.writes.find(row=>row.path.endsWith('/code-reviews')).body.code,'const submitted = 1;');
  });
  await scenario('code_draft_leave_guard_saves_without_invoking_ai',async(page,state)=>{
-  await page.goto(`${origin.origin}/projects/${A}/reviews`);await page.locator('#code-input').fill('const pending = 1;');await page.getByRole('link',{name:'知识库',exact:true}).first().click();const guard=page.getByRole('dialog',{name:'保留未保存的编辑'});await guard.waitFor();await page.keyboard.press('Escape');assert.equal(await page.locator('#code-input').inputValue(),'const pending = 1;');
+  await page.goto(`${origin.origin}/projects/${A}/reviews`);await setCode(page,'const pending = 1;');await page.getByRole('link',{name:'知识库',exact:true}).first().click();const guard=page.getByRole('dialog',{name:'保留未保存的编辑'});await guard.waitFor();await page.keyboard.press('Escape');assert.equal(await page.locator('.cm-content').innerText(),'const pending = 1;');
   state.failSave=true;await page.getByRole('link',{name:'知识库',exact:true}).first().click();await guard.getByRole('button',{name:'保存并继续'}).click();await guard.getByText(/保存未成功/).waitFor();assert.ok(page.url().endsWith('/reviews'));assert.equal(state.writes.length,1);assert.ok(state.writes[0].path.endsWith('/code-draft'));
-  state.failSave=false;await guard.getByRole('button',{name:'保存并继续'}).click();await page.waitForURL('**/knowledge');assert.equal(state.writes.length,2);assert.ok(state.writes.every(row=>row.path.endsWith('/code-draft')));await page.goto(`${origin.origin}/projects/${A}/reviews`);await page.waitForFunction(()=>document.querySelector('#code-input')?.value==='const pending = 1;');
+  state.failSave=false;await guard.getByRole('button',{name:'保存并继续'}).click();await page.waitForURL('**/knowledge');assert.equal(state.writes.length,2);assert.ok(state.writes.every(row=>row.path.endsWith('/code-draft')));await page.goto(`${origin.origin}/projects/${A}/reviews`);await page.waitForFunction(()=>document.querySelector('.cm-content')?.textContent==='const pending = 1;');
  });
  await scenario('code_draft_save_conflict_and_new_input_never_discard_content',async(page,state)=>{
-  state.codeSaveDelay=650;state.codeDraft={language:'typescript',code:'const original = 0;',revision:1,updatedAt:now};await page.goto(`${origin.origin}/projects/${A}/reviews`);await page.locator('#code-input').fill('const saved = 1;');
-  await page.getByRole('button',{name:'保存代码草稿',exact:true}).click();await waitFor(()=>state.writes.length===1);await page.locator('#code-input').fill('const newer = 2;');await page.waitForTimeout(800);assert.equal(await page.locator('#code-input').inputValue(),'const newer = 2;');assert.equal(state.writes[0].body.code,'const saved = 1;');
-  state.codeSaveDelay=0;state.codeConflict=true;state.codeDraft={language:'typescript',code:'const otherWindow = 3;',revision:3,updatedAt:now};await page.getByRole('button',{name:'保存代码草稿',exact:true}).click();await page.getByText('const otherWindow = 3;', {exact:true}).waitFor();assert.equal(await page.locator('#code-input').inputValue(),'const newer = 2;');
+  state.codeSaveDelay=650;state.codeDraft={language:'typescript',code:'const original = 0;',revision:1,updatedAt:now};await page.goto(`${origin.origin}/projects/${A}/reviews`);await setCode(page,'const saved = 1;');
+  await page.getByRole('button',{name:'保存代码草稿',exact:true}).click();await waitFor(()=>state.writes.length===1);await setCode(page,'const newer = 2;');await page.waitForTimeout(800);assert.equal(await page.locator('.cm-content').innerText(),'const newer = 2;');assert.equal(state.writes[0].body.code,'const saved = 1;');
+  state.codeSaveDelay=0;state.codeConflict=true;state.codeDraft={language:'typescript',code:'const otherWindow = 3;',revision:3,updatedAt:now};await page.getByRole('button',{name:'保存代码草稿',exact:true}).click();await page.getByText('const otherWindow = 3;', {exact:true}).waitFor();assert.equal(await page.locator('.cm-content').innerText(),'const newer = 2;');
   await page.getByRole('button',{name:'已核对，以当前输入继续编辑',exact:true}).click();state.codeConflict=false;await page.getByRole('button',{name:'保存代码草稿',exact:true}).click();await waitFor(()=>state.writes.length===3);assert.equal(state.writes[2].body.expectedRevision,3);assert.equal(state.writes[2].body.code,'const newer = 2;');
  });
  await scenario('knowledge_upload_leave_guard_save_failure_and_success',async(page,state)=>{
@@ -577,7 +634,7 @@ try{
  });
  await scenario('knowledge_invalid_file_keeps_draft_and_replacement_is_guarded',async(page,state)=>{
   await page.goto(`${origin.origin}/knowledge`);await page.locator('#knowledge-name').fill('保留原名');await page.locator('#knowledge-content').fill('保留原稿');
-  await page.locator('#knowledge-file').setInputFiles({name:'invalid.exe',mimeType:'application/octet-stream',buffer:Buffer.from('REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b')});await page.getByRole('alert').filter({hasText:'请选择 PDF、TXT 或 Markdown 文件。'}).waitFor();assert.equal(await page.locator('#knowledge-content').inputValue(),'保留原稿');
+  await page.locator('#knowledge-file').setInputFiles({name:'invalid.exe',mimeType:'application/octet-stream',buffer:Buffer.from('synthetic')});await page.getByRole('alert').filter({hasText:'请选择 PDF、TXT 或 Markdown 文件。'}).waitFor();assert.equal(await page.locator('#knowledge-content').inputValue(),'保留原稿');
   await page.locator('#knowledge-file').setInputFiles({name:'oversized.pdf',mimeType:'application/pdf',buffer:Buffer.alloc(3_000_001)});await page.getByText(/PDF 文件不能超过 3 MB/).waitFor();assert.equal(await page.locator('#knowledge-name').inputValue(),'保留原名');
   const replacement={name:'replacement.txt',mimeType:'text/plain',buffer:Buffer.from('显式选择替换后的合成正文')};await page.locator('#knowledge-file').setInputFiles(replacement);const guard=page.getByRole('dialog',{name:'保留未保存的编辑'});await guard.waitFor();await page.keyboard.press('Escape');assert.equal(await page.locator('#knowledge-content').inputValue(),'保留原稿');
   await page.locator('#knowledge-file').setInputFiles(replacement);await guard.getByRole('button',{name:'放弃并继续'}).click();await page.waitForFunction(()=>document.querySelector('#knowledge-content')?.value==='显式选择替换后的合成正文');assert.equal(await page.locator('#knowledge-name').inputValue(),'replacement.txt');assert.equal(state.writes.length,0);
@@ -605,7 +662,7 @@ try{
  });
  await scenario('v4_trace_next_action_is_real_and_advanced_draft_survives_collapse',async(page,state)=>{
   traceFixture(state);await page.goto(`${origin.origin}/projects/${A}/tests`);
-  const panel=page.getByRole('region',{name:'需求到验证证据追踪'});await panel.getByRole('group',{name:'待处理追踪事项'}).waitFor();
+  await page.locator('.trace-disclosure[aria-expanded=false]').click();const panel=page.getByRole('region',{name:'需求到验证证据追踪'});await panel.getByRole('group',{name:'待处理追踪事项'}).waitFor();
   assert.match(await panel.getByRole('complementary',{name:'所选条目的下一步'}).innerText(),/明确任务由哪个用例检查/);
   const advanced=panel.locator('.trace-advanced');assert.equal(await advanced.evaluate(n=>n.open),false);assert.equal(state.writes.length,0);
   await advanced.locator('summary').focus();await page.keyboard.press('Enter');await panel.getByLabel('任务验证依据').fill('折叠时仍保留人工审核输入');await advanced.locator('summary').click();
@@ -658,14 +715,14 @@ try{
  });
  await scenario('trace_read_failure_marks_old_snapshot_readonly_until_recovery',async(page,state)=>{
   traceFixture(state);await page.goto(`${origin.origin}/projects/${A}/tests`);const trace=page.getByRole('region',{name:'需求到验证证据追踪'});await openPairReview(page);await trace.getByLabel('审核依据',{exact:true}).waitFor();
-  state.traceStatus=409;await trace.getByRole('button',{name:'刷新追踪'}).click();await trace.getByText(/读取期间需求版本发生变化/).waitFor();
+  state.traceStatus=409;await trace.getByRole('button',{name:'刷新追踪'}).click();await trace.getByText(/读取期间需求版本已变化/).waitFor();
   assert.equal(await trace.getByRole('button',{name:'确认关联',exact:true}).isDisabled(),true);assert.equal(await trace.getByLabel('验证链开发任务').isDisabled(),true);assert.ok((await trace.innerText()).includes('上次读取快照'));
   state.traceStatus=200;await trace.getByRole('button',{name:'刷新追踪'}).click();await trace.getByLabel('审核依据',{exact:true}).waitFor();await page.waitForTimeout(80);
   assert.equal(await trace.getByRole('button',{name:'确认关联',exact:true}).isEnabled(),true);assert.equal(await trace.getByLabel('验证链开发任务').isEnabled(),true);
  });
  await scenario('test_definition_save_locks_inputs_until_response_and_retains_saved_text',async(page,state)=>{
   state.caseSaveDelay=650;state.detailOverride={project:project(A),requirements:[{id:RA,version:1,status:'confirmed',content:'合成需求',createdAt:now}]};state.cases=[{id:RB,title:'合成用例',requirementVersionId:RA,category:'normal',revision:1,preconditions:'',steps:'检查',expected:'保留',result:'not_run',executionNote:'',executedAt:null}];
-  await page.goto(`${origin.origin}/projects/${A}/tests`);await page.getByRole('button',{name:'编辑用例 →',exact:true}).click();await page.locator(`#${RB}-title`).fill('保存中的定义');await page.getByRole('button',{name:'保存用例',exact:true}).click();await waitFor(()=>state.writes.length===1);
+  await page.goto(`${origin.origin}/projects/${A}/tests`);await openCase(page.locator('.case-item').first());await page.getByRole('button',{name:'编辑用例',exact:true}).click();await page.locator(`#${RB}-title`).fill('保存中的定义');await page.getByRole('button',{name:'保存用例',exact:true}).click();await waitFor(()=>state.writes.length===1);
   assert.equal(await page.locator(`#${RB}-title`).isDisabled(),true);assert.equal(await page.locator('.case-item').getByRole('button',{name:'取消',exact:true}).isDisabled(),true);
   await page.getByText('保存中的定义',{exact:true}).waitFor();assert.equal(state.writes.length,1);assert.equal(state.writes[0].body.expectedRevision,1);
  });
@@ -674,7 +731,7 @@ try{
   state.detailOverride={project:project(A),requirements:[{id:RA,version:1,status:'confirmed',content:'审批留档',createdAt:now}]};state.cases=[test];
   state.traceData={version:{id:RA,number:1,current:true},items:[{id:RA,key:'REQ-fixture',position:1,start:0,end:4,text:'审批留档',change:'initial',coverage:{suggested:0,confirmedTasks:1,confirmedCases:1,stale:0,manualEvidence:0}}],links:[{id:'task-link',itemId:RA,taskId:RA,caseId:null,status:'confirmed',origin:'human'},{id:'case-link',itemId:RA,taskId:null,caseId:RB,caseRevision:1,status:'confirmed',origin:'human'}],tasks:[{id:RA,title:'合成审批任务'}],cases:[test],previousItems:[],impact:null,taskTests:[],taskTestHistory:[],scope:'受控浏览器替身，不是业务数据'};
   await page.goto(`${origin.origin}/projects/${A}/tests`);await openPairReview(page);await page.getByLabel('验证链开发任务').selectOption(RA);await page.getByLabel('验证链测试用例').selectOption(RB);await page.getByLabel('任务验证依据').fill('未完成的配对审核不得丢失');
-  await page.locator(`#${RB}-result`).selectOption('blocked');await page.locator(`#${RB}-note`).fill('合成登记：测试环境未就绪');await page.getByRole('button',{name:'保存执行结果',exact:true}).click();await waitFor(()=>state.writes.length===1);await page.waitForTimeout(250);
+  await openCase(page.locator('.case-item').first());await page.locator(`#${RB}-result`).selectOption('blocked');await page.locator(`#${RB}-note`).fill('合成登记：测试环境未就绪');await page.getByRole('button',{name:'保存执行结果',exact:true}).click();await waitFor(()=>state.writes.length===1);await page.waitForTimeout(250);
   assert.equal(await page.getByLabel('任务验证依据').inputValue(),'未完成的配对审核不得丢失');assert.ok((await page.getByRole('region',{name:'需求到验证证据追踪'}).innerText()).includes('来源记录已更新'));
  });
  await scenario('agent_selection_hides_previous_actions_while_new_run_loads',async(page,state)=>{
@@ -691,8 +748,8 @@ try{
   await page.goto(`${origin.origin}/projects/${A}/agent`);await page.locator('#plan-review-note').fill('待核对的验收条件');
   await page.locator('.run-link').nth(1).click();const dialog=page.getByRole('dialog',{name:'保留未保存的编辑'});await dialog.waitFor();
   await dialog.getByRole('button',{name:'留在此页'}).click();assert.equal(await page.locator('#plan-review-note').inputValue(),'待核对的验收条件');
-  await page.getByRole('link',{name:'我的项目',exact:true}).first().click();await dialog.getByRole('button',{name:'保存并继续'}).click();
-  await dialog.getByText(/保存未成功/).waitFor();assert.ok(page.url().endsWith('/agent'));assert.equal(state.writes.length,0);
+  await page.getByRole('link',{name:'我的项目',exact:true}).first().click();await dialog.waitFor();assert.equal(await dialog.getByRole('button',{name:'保存并继续'}).count(),0);
+  await dialog.getByText(/需要本人在原表单提交/).waitFor();assert.ok(page.url().endsWith('/agent'));assert.equal(state.writes.length,0);
   await dialog.getByRole('button',{name:'留在此页'}).click();await page.locator('.run-link').nth(1).click();await dialog.getByRole('button',{name:'放弃并继续'}).click();await page.getByText('运行B输出',{exact:true}).waitFor();
  });
  await scenario('late_A_response_cannot_replace_B_or_change_save_target',async(page,state)=>{
@@ -724,7 +781,7 @@ try{
   await dialog.getByRole('button',{name:'放弃并继续'}).click();assert.equal(await page.locator('#doc-content').inputValue(),'设计合成正文');
  });
  await scenario('document_generation_boundary_preserves_selected_content_and_can_recover',async(page,state)=>{
-  state.makeDetail=id=>{const value=detail(id);value.requirements[0].status='confirmed';return value;};
+  state.aiConfigured=true;state.makeDetail=id=>{const value=detail(id);value.requirements[0].status='confirmed';return value;};
   state.documents=[{id:RA,type:'readme',content:'已有文档原文必须保留',revision:1,modelName:'fixture',createdAt:now,requirementVersionId:RA}];
   await page.goto(`${origin.origin}/projects/${A}/documents`);await page.locator('#doc-content').waitFor();
   for(const [code,text] of [['document_context_incomplete','50 条'],['document_context_too_large','30000 字符']]){
@@ -736,21 +793,21 @@ try{
  });
  await scenario('document_catalogue_pages_preserve_edits_on_cancel_failed_save_and_failed_read',async(page,state)=>{
   state.documents=Array.from({length:41},(_,i)=>({id:`doc-${i}`,type:i===40?'api':'readme',content:`分页合成正文 ${i}`,revision:1,modelName:'fixture',createdAt:now,requirementVersionId:RA}));
-  await page.goto(`${origin.origin}/projects/${A}/documents`);await page.getByText('读取时共 41 份 · 第 1 页 · 本页 20 份',{exact:true}).waitFor();
+  await page.goto(`${origin.origin}/projects/${A}/documents`);await documentPage(page,41,1,20);
   await page.locator('#doc-content').fill('跨页前必须保留的编辑');await page.getByRole('button',{name:'下一页文档',exact:true}).click();const dialog=page.getByRole('dialog',{name:'保留未保存的编辑'});
   await dialog.getByRole('button',{name:'留在此页',exact:true}).click();assert.equal(await page.locator('#doc-content').inputValue(),'跨页前必须保留的编辑');assert.match(await page.locator('.document-catalogue-toolbar').innerText(),/第 1 页/);
   state.failSave=true;await page.getByRole('button',{name:'下一页文档',exact:true}).click();await dialog.getByRole('button',{name:'保存并继续',exact:true}).click();await dialog.getByRole('alert').waitFor();assert.equal(await page.locator('#doc-content').inputValue(),'跨页前必须保留的编辑');assert.match(await page.locator('.document-catalogue-toolbar').innerText(),/第 1 页/);
   state.docListFail=true;await dialog.getByRole('button',{name:'放弃并继续',exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await page.locator('#doc-content').inputValue(),'跨页前必须保留的编辑');assert.ok(await page.getByRole('button',{name:'下一页文档',exact:true}).isDisabled());
-  state.docListFail=false;await page.getByRole('button',{name:'刷新文档',exact:true}).click();await dialog.getByRole('button',{name:'放弃并继续',exact:true}).click();await page.getByText('读取时共 41 份 · 第 1 页 · 本页 20 份',{exact:true}).waitFor();
-  for(const i of [2,3]){await page.getByRole('button',{name:'下一页文档',exact:true}).click();await page.getByText(`读取时共 41 份 · 第 ${i} 页 · 本页 ${i===3?1:20} 份`,{exact:true}).waitFor();}
+  state.docListFail=false;await page.getByRole('button',{name:'刷新文档',exact:true}).click();await dialog.getByRole('button',{name:'放弃并继续',exact:true}).click();await documentPage(page,41,1,20);
+  for(const i of [2,3]){await page.getByRole('button',{name:'下一页文档',exact:true}).click();await documentPage(page,41,i,i===3?1:20);}
   assert.equal(await page.locator('#doc-content').inputValue(),'分页合成正文 40');assert.ok(await page.getByRole('button',{name:'下一页文档',exact:true}).isDisabled());
-  await page.getByRole('button',{name:'上一页文档',exact:true}).click();await page.getByText('读取时共 41 份 · 第 2 页 · 本页 20 份',{exact:true}).waitFor();assert.equal(await page.locator('#doc-content').inputValue(),'分页合成正文 20');
+  await page.getByRole('button',{name:'上一页文档',exact:true}).click();await documentPage(page,41,2,20);assert.equal(await page.locator('#doc-content').inputValue(),'分页合成正文 20');
  });
  await scenario('document_catalogue_rejects_stale_cursor_and_refresh_recovers_without_losing_editor',async(page,state)=>{
   state.documents=Array.from({length:21},(_,i)=>({id:`doc-${i}`,type:'readme',content:`原文 ${i}`,revision:1,modelName:'fixture',createdAt:now,requirementVersionId:RA}));
-  await page.goto(`${origin.origin}/projects/${A}/documents`);await page.getByText('读取时共 21 份 · 第 1 页 · 本页 20 份',{exact:true}).waitFor();state.catalogRevision=2;
+  await page.goto(`${origin.origin}/projects/${A}/documents`);await documentPage(page,21,1,20);state.catalogRevision=2;
   await page.getByRole('button',{name:'下一页文档',exact:true}).click();await page.getByRole('alert').filter({hasText:'文档目录在其他操作中发生变化'}).waitFor();assert.equal(await page.locator('#doc-content').inputValue(),'原文 0');assert.ok(await page.getByRole('button',{name:'下一页文档',exact:true}).isDisabled());
-  await page.getByRole('button',{name:'刷新文档',exact:true}).click();await page.getByText('读取时共 21 份 · 第 1 页 · 本页 20 份',{exact:true}).waitFor();await page.getByRole('button',{name:'下一页文档',exact:true}).click();await page.getByText('读取时共 21 份 · 第 2 页 · 本页 1 份',{exact:true}).waitFor();assert.equal(await page.locator('#doc-content').inputValue(),'原文 20');
+  await page.getByRole('button',{name:'刷新文档',exact:true}).click();await documentPage(page,21,1,20);await page.getByRole('button',{name:'下一页文档',exact:true}).click();await documentPage(page,21,2,1);assert.equal(await page.locator('#doc-content').inputValue(),'原文 20');
  });
  await scenario('document_late_save_cannot_reselect_previous_document',async(page,state)=>{
   state.docSaveDelay=1000;
@@ -797,19 +854,19 @@ try{
  await scenario('document_history_restore_is_guarded_and_successful_save_allows_navigation',async(page,state)=>{
   state.documents=[{id:RA,type:'readme',content:'当前正文',revision:2,modelName:'fixture',createdAt:now,requirementVersionId:RA}];state.docHistory=[{revision:1,content:'历史正文',savedAt:now,recordedAt:now}];
   await page.goto(`${origin.origin}/projects/${A}/documents`);await page.locator('#doc-content').fill('尚未保存的修改');
-  await page.getByRole('button',{name:/修订记录 展开/}).click();await page.locator('.document-history summary').click();await page.getByRole('button',{name:'使用修订 1 编辑'}).click();
+  await page.getByRole('button',{name:'修订记录',exact:true}).click();await page.locator('.document-history summary').click();await page.getByRole('button',{name:'使用修订 1 编辑'}).click();
   await page.getByRole('dialog').getByRole('button',{name:'留在此页'}).click();assert.equal(await page.locator('#doc-content').inputValue(),'尚未保存的修改');
   await page.getByRole('button',{name:'使用修订 1 编辑'}).click();await page.getByRole('dialog').getByRole('button',{name:'放弃并继续'}).click();assert.equal(await page.locator('#doc-content').inputValue(),'历史正文');
   await page.getByRole('link',{name:'我的项目',exact:true}).first().click();await page.getByRole('dialog').getByRole('button',{name:'保存并继续'}).click();await page.waitForURL('**/projects');
   assert.equal(state.writes.length,1);assert.equal(state.writes[0].body.content,'历史正文');assert.equal(state.writes[0].body.expectedRevision,2);
  });
  await scenario('agent_cancel_keeps_stopped_record_and_never_automatically_restarts',async(page,state)=>{
-  state.detailOverride={project:project(A),requirements:[{id:RA,version:1,status:'confirmed',content:'合成需求',createdAt:now}]};
+  state.aiConfigured=true;state.detailOverride={project:project(A),requirements:[{id:RA,version:1,status:'confirmed',content:'合成需求',createdAt:now}]};
   state.runs=[{id:RA,requirementVersionId:RA,status:'running',createdAt:now,heartbeatAt:now,plan:null,errorCode:null}];
   await page.goto(`${origin.origin}/projects/${A}/agent`);await page.getByRole('button',{name:'取消本次运行',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:/开始规划/}).isDisabled(),true);
   await page.getByRole('button',{name:'取消本次运行',exact:true}).click();await page.getByRole('button',{name:/重新规划当前需求/}).waitFor();
-  assert.equal(await page.getByRole('button',{name:/重新规划当前需求/}).isEnabled(),true);assert.ok((await page.locator('.agent-recovery-note').innerText()).includes('由用户取消'));
+  assert.equal(await page.getByRole('button',{name:/重新规划当前需求/}).isEnabled(),true);assert.ok((await page.locator('.agent-recovery-note').innerText()).includes('运行已取消，已完成记录保留。重新规划由你主动触发'));
   assert.equal(state.writes.length,1);assert.equal(state.writes[0].path,`/projects/${A}/agent/runs/${RA}/cancel`);assert.equal(state.runs[0].status,'failed');
  });
  await scenario('agent_task_board_defaults_to_current_version_and_history_is_read_only',async(page,state)=>{
@@ -866,7 +923,7 @@ try{
   state.omitCaseSummary=true;await page.getByRole('button',{name:'刷新成果记录',exact:true}).click();await page.getByText('完整版本统计暂不可用，请刷新核对',{exact:true}).waitFor();
  });
  await scenario('test_page_navigation_guards_cancel_repeated_clicks_and_failed_save',async(page,state)=>{
-  casePageFixture(state,51);await page.goto(`${origin.origin}/projects/${A}/tests`);const note=page.locator('.case-item').first().getByLabel('执行说明 / 证据');await note.fill('分页前必须保留的人工草稿');const before=state.caseListReads;
+  casePageFixture(state,51);await page.goto(`${origin.origin}/projects/${A}/tests`);await openCase(page.locator('.case-item').first());const note=page.locator('.case-item').first().getByLabel('执行说明 / 证据');await note.fill('分页前必须保留的人工草稿');const before=state.caseListReads;
   await page.getByRole('button',{name:'下一页用例',exact:true}).evaluate(button=>{button.click();button.click();});const dialog=page.getByRole('dialog',{name:'保留未保存的编辑'});await dialog.waitFor();assert.equal(state.caseListReads,before);
   await dialog.getByRole('button',{name:'留在此页'}).click();assert.equal(await note.inputValue(),'分页前必须保留的人工草稿');assert.ok((await page.getByRole('group',{name:'测试用例分页'}).innerText()).includes('第 1 页'));
   state.failCaseSave=true;await page.getByRole('button',{name:'下一页用例',exact:true}).click();await dialog.getByRole('button',{name:'保存并继续'}).click();await dialog.getByText(/保存未成功/).waitFor();assert.equal(state.caseListReads,before);assert.equal(await note.inputValue(),'分页前必须保留的人工草稿');
@@ -875,10 +932,10 @@ try{
  await scenario('test_page_stale_cursor_and_refresh_failure_keep_edits_until_recovery',async(page,state)=>{
   casePageFixture(state,51);await page.goto(`${origin.origin}/projects/${A}/tests`);await page.getByText('完整版本共 51 条 · 第 1 页 · 本页 50 条',{exact:true}).waitFor();state.caseListRevision=2;
   await page.getByRole('button',{name:'下一页用例',exact:true}).click();await page.getByRole('alert').filter({hasText:'用例记录或需求来源已变化'}).waitFor();assert.equal(await page.locator('.case-item').count(),50);assert.equal(await page.getByRole('button',{name:'下一页用例',exact:true}).isDisabled(),true);assert.match(await page.locator('.test-summary').innerText(),/待刷新/);
-  const note=page.locator('.case-item').first().getByLabel('执行说明 / 证据');await note.fill('刷新失败也要保留');state.caseListFail=true;
+  await openCase(page.locator('.case-item').first());const note=page.locator('.case-item').first().getByLabel('执行说明 / 证据');await note.fill('刷新失败也要保留');state.caseListFail=true;
   await page.getByRole('button',{name:'刷新用例与统计',exact:true}).click();const dialog=page.getByRole('dialog',{name:'保留未保存的编辑'});await dialog.getByRole('button',{name:'放弃并继续'}).click();await page.getByRole('alert').filter({hasText:'数据服务暂不可用'}).waitFor();assert.equal(await note.inputValue(),'刷新失败也要保留');
   state.caseListFail=false;state.caseListDelay=()=>450;await page.getByRole('button',{name:'刷新用例与统计',exact:true}).click();await dialog.getByRole('button',{name:'放弃并继续'}).click();await page.getByText('正在读取选定版本与完整统计，当前页暂不可编辑…',{exact:true}).waitFor();assert.equal(await note.isDisabled(),true);
-  await page.getByText('完整版本共 51 条 · 第 1 页 · 本页 50 条',{exact:true}).waitFor();assert.equal(await note.inputValue(),'合成记录，不是真实产品测试证据');assert.equal(await note.isDisabled(),false);assert.equal(await page.getByRole('button',{name:'下一页用例',exact:true}).isEnabled(),true);
+  await page.getByText('完整版本共 51 条 · 第 1 页 · 本页 50 条',{exact:true}).waitFor();await openCase(page.locator('.case-item').first());assert.equal(await note.inputValue(),'合成记录，不是真实产品测试证据');assert.equal(await note.isDisabled(),false);assert.equal(await page.getByRole('button',{name:'下一页用例',exact:true}).isEnabled(),true);
  });
  await scenario('test_center_defaults_to_latest_confirmed_version_not_old_passes',async(page,state)=>{
   state.detailOverride={project:project(A),requirements:[{id:RA,version:2,status:'confirmed',content:'新版本',createdAt:now},{id:RB,version:1,status:'confirmed',content:'旧版本',createdAt:now}]};
@@ -949,8 +1006,8 @@ try{
   assert.equal(await page.evaluate(()=>window.scrollY),scroll);await page.keyboard.press('Escape');assert.ok(await page.locator('.display-settings summary').evaluate(el=>el===document.activeElement));
  });
  await scenario('forced_colors_keeps_headings_controls_selection_and_keyboard_visible',async(page)=>{
-  await page.emulateMedia({forcedColors:'active',colorScheme:'dark'});await page.goto(`${origin.origin}/dashboard`);await page.locator('.hero h2 em').waitFor();
-  const heading=await page.locator('.hero h2 em').evaluate(el=>({color:getComputedStyle(el).color,image:getComputedStyle(el).backgroundImage}));
+  await page.emulateMedia({forcedColors:'active',colorScheme:'dark'});await page.goto(`${origin.origin}/dashboard`);await page.locator('.hero h2').waitFor();
+  const heading=await page.locator('.hero h2').evaluate(el=>({color:getComputedStyle(el).color,image:getComputedStyle(el).backgroundImage}));
   await page.screenshot({path:fileURLToPath(new URL('forced-colors-before-controls.png',directory))});
   assert.notEqual(heading.color,'rgba(0, 0, 0, 0)','forced-colors heading needs an actual foreground when gradients are suppressed');
   const primary=page.getByRole('button',{name:/创建实训项目/});const style=await primary.evaluate(el=>{const s=getComputedStyle(el);return {border:s.borderTopWidth,borderStyle:s.borderTopStyle,shadow:s.boxShadow};});
@@ -958,9 +1015,9 @@ try{
   const current=page.locator('.side-nav [aria-current="page"]');assert.ok(await current.count());
   assert.match(await current.evaluate(el=>getComputedStyle(el).textDecorationLine),/underline/,'current navigation needs a non-color distinction');
   await page.keyboard.press('Tab');await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>document.activeElement?.id),'workspace-main');
-  await page.getByRole('button',{name:'快速导航 Ctrl K',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.waitFor();await page.keyboard.press('Escape');assert.equal(await dialog.isVisible(),false);
+  await page.getByRole('button',{name:'快速导航 Ctrl K',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.waitFor();await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(await dialog.isVisible(),false);
   await page.screenshot({path:fileURLToPath(new URL('forced-colors-after-controls.png',directory))});
-  await page.emulateMedia({forcedColors:'none',colorScheme:'dark'});assert.notEqual(await page.locator('.hero h2 em').evaluate(el=>getComputedStyle(el).backgroundImage),'none');
+  await page.emulateMedia({forcedColors:'none',colorScheme:'dark'});assert.equal(await page.locator('.hero h2').evaluate(el=>getComputedStyle(el).backgroundImage),'none');assert.notEqual(await page.locator('.hero h2').evaluate(el=>getComputedStyle(el).color),'rgba(0, 0, 0, 0)');
  });
  await scenario('forced_colors_display_choices_and_quick_selection_remain_distinct',async(page)=>{
   await page.emulateMedia({forcedColors:'active',colorScheme:'dark'});await page.goto(`${origin.origin}/dashboard`);await page.locator('.display-settings summary').click();
@@ -1049,9 +1106,9 @@ try{
   }finally{release();}
  });
  await scenario('project_read_invalid_json_has_a_recoverable_error',async(page,state)=>{
-  let invalid=true;await page.route('**/api/projects',route=>invalid?route.fulfill({status:200,contentType:'text/html',body:'<h1>REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b proxy response</h1>'}):route.fallback());
+  let invalid=true;await page.route('**/api/projects',route=>invalid?route.fulfill({status:200,contentType:'text/html',body:'<h1>synthetic proxy response</h1>'}):route.fallback());
   await page.goto(`${origin.origin}/projects`);await page.getByRole('alert').filter({hasText:'服务响应格式无效'}).waitFor();
-  assert.equal(await page.getByText('REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b proxy response',{exact:true}).count(),0);invalid=false;
+  assert.equal(await page.getByText('synthetic proxy response',{exact:true}).count(),0);invalid=false;
   await page.getByRole('button',{name:'重试',exact:true}).click();await page.locator('.project-explorer').getByText('受控项目 A',{exact:true}).waitFor();
   assert.equal(await page.getByRole('alert').count(),0);assert.equal(await page.evaluate(()=>localStorage.getItem('gongxu_token')),'controlled-browser-fixture');
  });

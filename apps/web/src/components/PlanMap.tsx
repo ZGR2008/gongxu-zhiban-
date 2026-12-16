@@ -74,7 +74,7 @@ export function PlanMap({ tasks }: { tasks: PlanTask[] }) {
   }, [tasks]);
   const current = tasks.find((task) => task.key === selected) || tasks[0];
   useEffect(() => {
-    const target = nodes.find((node) => node.task.key === selected);
+    const target = nodes.find((node) => node.task.key === current?.key);
     const element = viewport.current;
     if (view === 'graph' && element && target)
       element.scrollTo({
@@ -82,7 +82,7 @@ export function PlanMap({ tasks }: { tasks: PlanTask[] }) {
         left: Math.max(0, target.x - element.clientWidth / 2 + 105),
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
       });
-  }, [selected, view, nodes]);
+  }, [current, view, nodes]);
   return (
     <div className="plan-explorer">
       <div className="plan-explorer-toolbar">
@@ -121,6 +121,7 @@ export function PlanMap({ tasks }: { tasks: PlanTask[] }) {
         </div>
       ) : (
         <>
+          <p className="plan-map-help muted-text">滑动查看全图。按 Tab 选任务，回车看详情。</p>
           <div
             ref={viewport}
             className="plan-map-scroll"
@@ -161,8 +162,9 @@ export function PlanMap({ tasks }: { tasks: PlanTask[] }) {
                   transform={`translate(${x} ${y})`}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${task.key} ${task.title}，${task.dependsOn.length} 个前置任务`}
+                  aria-description={`${task.stage}，${task.title}，${task.dependsOn.length} 个前置任务`}
                   aria-pressed={current?.key === task.key}
+                  onFocus={event=>event.currentTarget.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})}
                   onClick={() => setSelected(task.key)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -171,7 +173,7 @@ export function PlanMap({ tasks }: { tasks: PlanTask[] }) {
                     }
                   }}
                 >
-                  <title>{task.title}</title>
+                  <title>{task.key} · {task.stage} {task.title}</title>
                   <rect width="210" height="62" rx="9" />
                   <text x="14" y="21" className="plan-node-stage">
                     {task.key} · {task.stage.slice(0, 18)}
@@ -199,7 +201,7 @@ export function PlanMap({ tasks }: { tasks: PlanTask[] }) {
                 {current.dependsOn.length ? (
                   current.dependsOn.map((key) => (
                     <button type="button" key={key} onClick={() => setSelected(key)}>
-                      {key} · {tasks.find((task) => task.key === key)?.title || '未找到任务'} ↗
+                      {key} · {tasks.find((task) => task.key === key)?.title || '未找到任务'}
                     </button>
                   ))
                 ) : (

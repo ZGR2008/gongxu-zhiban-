@@ -5,6 +5,7 @@ import {mkdir,writeFile} from 'node:fs/promises';import {fileURLToPath} from 'no
 import {execFile} from 'node:child_process';import {promisify} from 'node:util';import assert from 'node:assert/strict';
 import {loadConfig} from '../apps/api/dist/config.js';import {PgProjectStore} from '../apps/api/dist/project-store.js';
 import {registerProjectRoutes} from '../apps/api/dist/project-routes.js';import {registerLongPlanRoutes} from '../apps/api/dist/long-plan/routes.js';
+import {registerTeachingRoutes} from '../apps/api/dist/teaching/routes.js';
 import {AiError} from '../apps/api/dist/ai/model.js';import {hash} from '../apps/api/dist/long-plan/domain.js';
 import {sourceProvenance} from '../evaluation/source-provenance.mjs';
 import {longBusinessCase} from '../evaluation/long-business-cases.mjs';
@@ -18,7 +19,7 @@ const name='gx_long_v5_'+randomUUID().replaceAll('-','');assert.match(name,/^gx_
 const out=new URL(`../.runtime/long-plan-local-${randomUUID()}/`,import.meta.url);await mkdir(out,{recursive:true});
 const report={scope:'isolated_real_postgresql_actual_http_model_protocol_fixtures',...sourceProvenance(new URL('../',import.meta.url)),startedAt:new Date().toISOString(),paidModelCalls:0,checks:[],retainedSyntheticDatabase:name};
 const originalFetch=globalThis.fetch;globalThis.fetch=(input,options)=>{if(!local(input instanceof Request?input.url:String(input)))throw Error('External calls forbidden');return originalFetch(input,options);};
-let pool,app,origin,worker,user,other,stubCalls=0,mode='normal',lastPayload;const ai={baseUrl:'https://model.invalid',apiKey:'REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b-only',model:'protocol-fixture',timeoutMs:1000,maxOutputTokens:4096};
+let pool,app,origin,worker,user,other,stubCalls=0,mode='normal',lastPayload;const ai={baseUrl:'https://model.invalid',apiKey:'synthetic-only',model:'protocol-fixture',timeoutMs:1000,maxOutputTokens:4096};
 const complete=async(_config,messages,_fetcher,options)=>{
  stubCalls++;lastPayload=JSON.parse(messages[1].content);
  if(mode==='timeout')throw new AiError('ai_timeout');if(mode==='429')throw new AiError('ai_rate_limited');
@@ -28,7 +29,7 @@ const complete=async(_config,messages,_fetcher,options)=>{
  if(mode==='reverse-mismatch')output.tasks.push({...output.tasks[0],key:'T2'});
  return {content:mode==='invalid'?'{}':JSON.stringify(output),usage:{inputTokens:10,outputTokens:8,totalTokens:18,cacheHitTokens:null,cacheMissTokens:null,reasoningTokens:null},finishReason:'stop',durationMs:1};
 };
-async function start(){app=Fastify();const store=new PgProjectStore(pool);await registerProjectRoutes(app,store);await registerAgentRoutes(app,store,pool);await registerTraceRoutes(app,store,pool);app.get('/health',async()=>({status:'ok',service:'gongxu-api'}));app.get('/ready',async()=>{await pool.query('SELECT 1');return {status:'ready'};});app.get('/ai/status',async()=>({configured:false}));worker=await registerLongPlanRoutes(app,store,pool,ai,undefined,{complete});origin=await app.listen({host:'127.0.0.1',port:0});}
+async function start(){app=Fastify();const store=new PgProjectStore(pool);await registerProjectRoutes(app,store);await registerTeachingRoutes(app,store,pool);await registerAgentRoutes(app,store,pool);await registerTraceRoutes(app,store,pool);app.get('/health',async()=>({status:'ok',service:'gongxu-api'}));app.get('/ready',async()=>{await pool.query('SELECT 1');return {status:'ready'};});app.get('/ai/status',async()=>({configured:false}));worker=await registerLongPlanRoutes(app,store,pool,ai,undefined,{complete});origin=await app.listen({host:'127.0.0.1',port:0});}
 async function call(method,path,data,identity=user){const r=await fetch(new URL(path,origin),{method,redirect:'error',headers:{...(identity?{authorization:'Bearer '+identity.token}:{}),...(data?{'content-type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(20000)});return {status:r.status,body:await r.json()};}
 const ok=(r,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.body).slice(0,300));return r.body;};
 async function check(name,run){await run();report.checks.push({name,status:'passed'});console.log('PASS '+name);}

@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import {useVisibleActivity} from './WorkspaceMotion';
 import { CopyButton } from './ContentView';
 import { UiIcon } from './UiIcon';
 
@@ -24,7 +25,7 @@ export function AgentProgress({ run, steps }: { run: Run; steps: Step[] }) {
     {
       name: '人工审核',
       caption: '由你确认后入库',
-      icon: 'spark' as const,
+      icon: 'delivery' as const,
       step: {
         status:
           run.status === 'confirmed'
@@ -35,12 +36,12 @@ export function AgentProgress({ run, steps }: { run: Run; steps: Step[] }) {
       },
     },
   ];
+  const activity = useVisibleActivity<HTMLElement>(stages.some(stage=>stage.step?.status==='running'));
   const tools = steps.flatMap((step) => step.tools);
   return (
-    <section className="agent-progress" aria-label="实际运行概览">
+    <section ref={activity} className="agent-progress" aria-label="实际运行概览">
       <div className="agent-progress-heading">
         <div>
-          <span className="eyebrow">EXECUTION TRACE</span>
           <h3>这一次规划，发生了什么</h3>
         </div>
         <span className="trace-status" data-status={run.status}>
@@ -60,7 +61,7 @@ export function AgentProgress({ run, steps }: { run: Run; steps: Step[] }) {
                   0{index + 1} · {statusLabels[status] || status}
                 </small>
                 <strong>{stage.name}</strong>
-                <p>{stage.caption}</p>
+                <p>{status === 'pending' ? '暂无已保存的步骤记录' : stage.caption}</p>
               </div>
             </li>
           );
@@ -89,11 +90,11 @@ type Task = {
   dependsOn: string[];
 };
 const taskStatuses = [
-  ['todo', '待开始'],
-  ['doing', '进行中'],
-  ['review', '待审核'],
-  ['done', '已完成'],
-  ['blocked', '阻塞'],
+  ['todo', '待开始', '尚未开始'],
+  ['doing', '进行中', '正在处理'],
+  ['review', '待审核', '等待复核'],
+  ['done', '已完成', '已登记完成'],
+  ['blocked', '阻塞', '暂缓推进'],
 ] as const;
 export function TaskBoard({
   tasks,
@@ -225,7 +226,9 @@ export function TaskBoard({
   );
 }
 
-type Hit = { id: string; document_name: string; page: number | null; content: string; distance: number };
+import {SourceRuler} from './SourceRuler';
+
+type Hit = { id: string; document_name: string; page: number | null; content: string; distance: number; startOffset?:number|null; endOffset?:number|null; vectorMatch?:boolean; keywordMatch?:boolean };
 function SourceCard({ hit, index }: { hit: Hit; index: number }) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
@@ -240,6 +243,7 @@ function SourceCard({ hit, index }: { hit: Hit; index: number }) {
         </div>
         <CopyButton value={hit.content} label="复制片段" />
       </div>
+      <SourceRuler start={hit.startOffset} end={hit.endOffset} scope={hit.page==null?'文本':'页内'} compact/>
       <p id={id} className={!expanded && long ? 'source-excerpt source-excerpt--clamped' : 'source-excerpt'}>
         {hit.content}
       </p>
@@ -251,7 +255,7 @@ function SourceCard({ hit, index }: { hit: Hit; index: number }) {
           aria-controls={id}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? '收起片段 ↑' : '展开原始片段 ↓'}
+          {expanded ? '收起片段' : '展开原始片段'}
         </button>
       )}
       <details className="source-metadata">
@@ -262,6 +266,7 @@ function SourceCard({ hit, index }: { hit: Hit; index: number }) {
             {Number.isFinite(hit.distance) ? hit.distance.toFixed(3) : '不可用'}{' '}
             <span>（越小越相近，不代表结论已验证）</span>
           </dd>
+          {(hit.vectorMatch||hit.keywordMatch)&&<><dt>召回依据</dt><dd>{[hit.vectorMatch&&'向量相似',hit.keywordMatch&&'关键词命中'].filter(Boolean).join('、')}</dd></>}
           <dt>片段 ID</dt>
           <dd>
             <code>{hit.id}</code>
@@ -290,6 +295,7 @@ export function TaskDistribution({
   if (!counts.total) return <p className="muted-text">确认 Agent 计划后，可以在这里查看任务分布。</p>;
   return (
     <div className="task-distribution">
+      <p><strong>任务状态分布</strong> · 色带宽度表示各状态的任务占比。</p>
       <div
         className="task-stacked-bar"
         role="img"
@@ -307,6 +313,13 @@ export function TaskDistribution({
             ),
         )}
       </div>
+      <ul className="task-legend" aria-label="五种任务状态图例">
+        {taskStatuses.map(([key, label, description]) => (
+          <li key={key} data-status={key}><span className="task-swatch" aria-hidden="true" />
+            <span><strong>{label} · {counts[key]} 项</strong><small>{description}</small></span>
+          </li>
+        ))}
+      </ul>
       <p>
         完成 {counts.done} / {counts.total} 项任务 · 依据当前任务状态
       </p>

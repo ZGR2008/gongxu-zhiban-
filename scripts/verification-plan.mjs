@@ -1,4 +1,10 @@
 // Deliberately separate offline checks, controlled browsers, local data and paid AI.
+// A user's shell may already point at an application or teaching database.
+// Match names case-insensitively since Windows folds them again on spawn.
+export function offlineEnvironment(env){
+ const connection=/^(?:DATABASE_URL|GONGXU_TEACHING_TEST_DATABASE_URL|PG(?:SERVICE|SERVICEFILE|OPTIONS|HOST|PORT|USER|PASSWORD|PASSFILE|DATABASE)|DOTENV_CONFIG_.*|(?:AI|EMBEDDING)_(?:API_KEY|BASE_URL|MODEL))$/i;
+ return Object.fromEntries(Object.entries(env).filter(([key])=>!connection.test(key)));
+}
 export const suites=['offline','browser','accessibility','database'];
 export function options(args){
  const result={suite:'offline',list:false,python:null};

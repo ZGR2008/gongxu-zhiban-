@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { LoadingState } from '../components/LoadingState';
 import { recoverableLazy as lazy } from "../components/recoverable-lazy";
 import type { PageProps } from "./WorkbenchShared";
 import "./workbench.css";
@@ -9,18 +10,13 @@ export default function WorkbenchPages({
   path,
   ...props
 }: PageProps & { path: string }) {
+  const delivery = path.match(/^\/delivery(?:\/([^/]+))?\/?$/);
   return (
-    <Suspense
-      fallback={
-        <div className="state-block" role="status">
-          正在准备工作页面…
-        </div>
-      }
-    >
+    <Suspense fallback={<LoadingState>正在准备工作页面…</LoadingState>}>
       {path === "/runs" ? (
         <RunHistory {...props} />
-      ) : path === "/delivery" ? (
-        <Delivery {...props} />
+      ) : delivery ? (
+        <Delivery key={path} {...props} projectId={delivery[1]} />
       ) : (
         <Missions
           path={path}

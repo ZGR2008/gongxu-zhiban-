@@ -1,4 +1,6 @@
+import { apiErrorText, executionSummary } from "../components/api-errors";
 import { useEffect, useState } from "react";
+import { LoadingState } from '../components/LoadingState';
 import { UiIcon } from "../components/UiIcon";
 import { CopyButton } from "../components/ContentView";
 import {
@@ -101,8 +103,7 @@ export default function RunHistory({
     <section className="wb-page run-history">
       <div className="wb-page-heading">
         <div>
-          <span className="eyebrow">AGENT / RUN HISTORY</span>
-          <h2>让每次运行，都能被复盘。</h2>
+          <h2>规划执行记录</h2>
           <p>
             从实际记录中查看规划、检索、校验与工具调用。计划确认与任务完成分别记录。
           </p>
@@ -237,9 +238,7 @@ export default function RunHistory({
         </p>
       )}
       {!all && history.loading ? (
-        <div className="wb-empty" role="status">
-          正在读取运行历史…
-        </div>
+        <LoadingState>正在读取运行历史…</LoadingState>
       ) : all && !filtered.length ? (
         <div className="wb-empty">
           <UiIcon name="activity" size={34} />
@@ -289,7 +288,7 @@ export default function RunHistory({
                     <span>{run.modelName || "未记录模型"}</span>
                   </strong>
                   <span className="run-card-bottom">
-                    <code>{run.id.slice(0, 8)}</code>
+                    <code>运行 {run.id.slice(0, 8)}</code>
                     <span>
                       {durationLabel(elapsedMs(run.createdAt, run.finishedAt))}
                     </span>
@@ -297,13 +296,11 @@ export default function RunHistory({
                 </button>
               ))}
             </aside>
-            <div className="run-detail" aria-label="运行详情">
+            <section className="run-detail" data-surface="focus" aria-label="运行详情">
               {detail.error ? (
                 <ReadError message={detail.error} retry={refresh} />
               ) : !detail.data ? (
-                <div className="wb-empty" role="status">
-                  正在读取步骤与工具记录…
-                </div>
+                <LoadingState>正在读取步骤与工具记录…</LoadingState>
               ) : (
                 <RunInspection
                   detail={detail.data}
@@ -314,7 +311,7 @@ export default function RunHistory({
                   }
                 />
               )}
-            </div>
+            </section>
           </div>
         )
       )}
@@ -348,7 +345,6 @@ function RunInspection({
     <>
       <div className="run-detail-heading">
         <div>
-          <span className="eyebrow">EXECUTION RECORD</span>
           <h3>{version ? `需求版本 ${version} 的规划记录` : "规划执行记录"}</h3>
           <span className={`run-status run-status--${run.status}`}>
             {runStates[run.status] ?? run.status}
@@ -393,7 +389,7 @@ function RunInspection({
         </div>
       </dl>
       {run.errorCode && (
-        <p className="wb-warning">本次运行错误：{run.errorCode}</p>
+        <p className="wb-warning">{apiErrorText(run.errorCode)}</p>
       )}
       <div className="run-timeline-heading">
         <h4>执行步骤与耗时</h4>
@@ -415,7 +411,7 @@ function RunInspection({
             </summary>
             <div className="run-step-body">
               <p className="run-step-summary">
-                {step.outputSummary || "尚无步骤输出摘要。"}
+                {executionSummary(step.outputSummary, step.status) || "尚无步骤输出摘要。"}
               </p>
               {step.tools.length ? (
                 step.tools.map((tool) => (
@@ -434,7 +430,7 @@ function RunInspection({
                     <h5>输入摘要</h5>
                     <pre>{tool.inputSummary || "未记录"}</pre>
                     <h5>输出摘要</h5>
-                    <pre>{tool.outputSummary || "尚未记录输出"}</pre>
+                    <pre>{executionSummary(tool.outputSummary, tool.status) || "尚未记录输出"}</pre>
                     <CopyButton
                       value={tool.outputSummary}
                       label="复制工具输出"
@@ -480,7 +476,7 @@ function StepTimeline({ steps }: { steps: RunStep[] }) {
               <small>{runStates[step.status] ?? step.status}</small>
             </div>
             <div className="run-time-track" aria-hidden="true">
-              {duration !== null && (
+              {duration !== null && duration > 0 && (
                 <span
                   className={`run-time-bar run-time-bar--${step.status}`}
                   style={{

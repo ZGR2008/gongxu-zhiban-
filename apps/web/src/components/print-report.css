@@ -1,0 +1,55 @@
+.print-report { display: none; }
+@media print {
+  @page gongxu-report { size: A4; margin: 16mm 17mm 18mm; }
+  html:has(body > .print-report) { background: white; color-scheme: light; }
+  body:has(> .print-report) {
+    display: block;
+    margin: 0;
+    background: white;
+    color: #18131e;
+  }
+  body:has(> .print-report) > :not(.print-report) { display: none !important; }
+  body > .print-report {
+    page: gongxu-report;
+    display: block;
+    font: 11pt/1.55 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+  }
+  .print-report .rich-content { color: inherit; font: inherit; }
+  .print-report .rich-content :is(h1,h2,h3,h4,p,li,strong,a,th,td,pre,code,blockquote) {
+    color: inherit;
+    text-shadow: none;
+    box-shadow: none;
+  }
+  .print-report h1 { font-size: 18pt; }
+  .print-report .rich-content :is(h1,h2,h3,h4) { break-after: avoid; }
+  .print-report p { orphans: 3; widows: 3; }
+  .print-report-section { break-inside: avoid; padding-block-start: 4mm; }
+  .print-report-section + .print-report-section { margin-block-start: 3mm; border-block-start: 1px solid #d3ced7; }
+  .print-report-section .rich-content p { margin-block: 1.5mm; }
+  .print-report .rich-content h1 { border-color: #c6c0cb; }
+  .print-report header h1 { font-weight: 650; }
+  .print-report .rich-content li::marker { color: inherit; }
+  .print-report header { margin-block-end: 1.2em; border-block-end: 1px solid #777; }
+  .print-report .rich-content :is(pre,code,blockquote,.markdown-table-scroll) {
+    max-block-size: none;
+    overflow: visible;
+    background: transparent;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .print-report .markdown-table-scroll { border: 0; border-radius: 0; }
+  .print-report .rich-content table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10pt; }
+  .print-report thead { display: table-header-group; }
+  .print-report tr { break-inside: avoid; }
+  .print-report .rich-content :is(td,th) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    border: 1px solid #9b939e;
+    background: transparent;
+    padding: .35em;
+  }
+  .print-report :is(button,[role='status']) { display: none !important; }
+  .print-report a { text-decoration: underline; }
+}

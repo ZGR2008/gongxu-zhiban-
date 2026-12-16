@@ -1,107 +1,103 @@
-# 工序智伴 V10
+# 工序智伴 · AI 软件工程实训工作台
 
-面向软件工程实训的 AI 项目指导与需求证据追踪平台。将需求版本、任务、测试、文档和教学反馈联系起来，让学生说明“做了什么、依据是什么”，让教师按学生主动提交的固定成果进行反馈与验收。
+第九届「传智杯」全国 IT 技能大赛 · AI WEB 网页开发挑战赛｜省赛一等奖 · 全国总决赛作品
 
-## 评审入口与版本
+[在线体验](https://43.142.160.90/) · [本地启动](#本地启动) · [实测与复验](#实测与复验) · [教学与部署](docs/TEACHING-OPERATIONS.md)
 
-| 内容 | 入口或说明 |
+**需求改了，之前通过的测试还算数吗？** 工序智伴把需求原文、任务依赖、引用资料、代码审查、测试记录和交付文档连在一起。学生能说明每次修改的依据，教师能按提交快照复核，管理员能追踪授权与操作。
+
+## 从一条借阅规则开始
+
+打开「实训任务库 → 校园共享书架」。题目规定每人最多同时借 3 本书。试把上限改成 2 本，比较两个需求版本，再追问：**已有 2 本未还时，再借第 3 本应该通过还是拒绝？** 一次规则变更，就能看出哪些任务、边界用例和说明文档需要一起更新。
+
+| 工序 | 操作与产物 |
 | --- | --- |
-| 公开源码与完整历史 | [ZGR2008/gongxu-zhiban-](https://github.com/ZGR2008/gongxu-zhiban-)；仓库名末尾有短横线 |
-| V10 业务源码基准 | [30e4d5e12e0d2edbefd9f5ae57b508343a974b93](https://github.com/ZGR2008/gongxu-zhiban-/commit/30e4d5e12e0d2edbefd9f5ae57b508343a974b93)，包含此前完整 93 次提交；后续文档整理保留原有提交编号 |
-| 最终演示视频 | [7 分 09 秒本人配音版](https://v.douyin.com/C4wxu1IFDQM/)，版本、时长及配音由参赛者确认 |
-| 在线演示入口 | [HTTPS 站点](https://43.142.160.90/)；2026-11-13 只读检查首页与 `/api/ready` 均返回 200，TLS 证书验证通过 |
-| 运行、证据与历史资料 | [文档导航](docs/README.md)、[测试及部署验证范围](docs/REVIEW-STATUS.md)、[历史归档](docs/archive/README.md) |
+| 01 需求分析 | 确认需求版本，逐行查看增删；用 UTF-16 起止位置回到原文片段。 |
+| 02 Agent 规划 | 按需求拆解任务，查看依赖图；系统核对引用来源，检查无效依赖与循环依赖，由学生审核采纳。 |
+| 03 知识库 | 结合关键词与向量检索，从问答引用跳回原文，核对规则出处。 |
+| 04 代码审查 | 用 TypeScript 编译器解析 JS / TS 语法，分开展示确定性诊断与 AI 建议。 |
+| 05 测试中心 | AI 辅助设计边界用例；学生实际执行，登记结果并保留历次记录。 |
+| 06 文档与交付 | 修订项目文档，导出 Markdown；对照交付清单核查证据，打印或保存 PDF。 |
 
-服务器部署以该业务源码基准为基础，另有一处仅信任本机反向代理的配置差异，详见验证范围。仓库公开、网站可访问和视频发布分别记录，不等同于比赛平台提交回执或完整质量验收。
+「学习成长」按当前已确认需求或历史记录展示任务进度、审查发现和测试执行情况，帮助学生选择下一步练习。
 
-## 主要功能
+## 三端如何协作
 
-- **需求与版本**：保留需求原文和确认版本，需求变化后提示任务、测试及文档重新核对依据。
-- **Agent 规划与长需求**：按分段持久保存生成过程、结构检查、错误和人工修订；由人审核后采纳任务。
-- **知识检索与来源**：解析 PDF/文本，使用独立向量服务检索，展示引用原文；个人资料与授权公共课程分开。
-- **代码审查、测试与文档**：区分确定性检查、AI 建议、人工执行登记与实际测试结果，保留来源及修订冲突。
-- **教学闭环**：教师发布不可变任务版本；学生领取、比较变更、主动提交；教师反馈、退回及按证据验收。
+- **学生 `/classroom`**：领取任务，在私有项目中完成实训，提交快照，对比前后两次成果。
+- **教师 `/teaching`**：发布任务版本，按姓名和评阅状态筛选成果，对照快照给出反馈、退回或验收。
+- **管理员 `/admin`**：管理角色和授权，查询审计记录；改密后，所有设备上的旧会话统一失效。
 
-## 技术架构
+## 工程实现
 
-```text
-React / TypeScript / Vite
-           │ HTTP
-Fastify / Node.js / TypeScript
-           ├─ PostgreSQL + pgvector：业务、权限、版本、作业与向量数据
-           ├─ 本地 Embedding 服务：固定中文 ONNX 模型、独立进程
-           └─ 可配置聊天模型 API：仅由服务端调用
-```
+| 层次 | 技术与设计 |
+| --- | --- |
+| 浏览器 | React 19、TypeScript、Vite、CodeMirror。SSE 流式显示生成过程；请求取消、超时和切换项目分别处理，防止旧响应覆盖新页面。 |
+| API | Node.js、Fastify、Zod。教学读请求共享事务锁，撤权使用排他锁；关键写入再用行锁保护。接口配有限流和 Helmet 安全头。 |
+| 数据与检索 | PostgreSQL 16、pgvector、28 个增量迁移。独立向量服务通过 Transformers.js 在本机运行量化 ONNX 模型，输出 512 维中文向量。 |
+| 部署 | Nginx 终止 HTTPS，反代 `/api/` 并支持 SSE。用 `TRUST_PROXY` 显式设置可信代理，默认关闭。 |
 
-模型凭据保留在部署环境。学生私人草稿不会因教师或管理员身份自动公开，教学反馈以已授权共享的快照为范围。
+## 本地启动
 
-## 安装与运行
+适用 Windows PowerShell。准备 Node.js 22+（本次复验用 24.22.3）、pnpm 11.25.0 和已启动的 Docker Desktop（Compose v2，支持 `--wait`）。从源码根目录执行：
 
-需要 Node.js 22+、pnpm 11.25.0、PostgreSQL 16 与 pgvector。以下步骤用于独立开发或评审环境；数据库迁移应在核对目标连接并备份后执行。
-
-```sh
+```powershell
 pnpm install --frozen-lockfile
-cp apps/api/.env.example apps/api/.env
-```
-
-在本机 `.env` 中配置数据库；聊天模型的地址、名称和密钥按实际服务填写。向量配置独立设置，不能将聊天接口当作向量接口。配置模板中的数据库口令仅用于本地示例。不要将真实 `.env`、模型权重或业务数据提交到仓库。
-
-可在独立本机环境用 `docker compose up -d` 准备示例数据库，也可使用已有独立 PostgreSQL。随后执行：
-
-```sh
-pnpm --filter @gongxu/api db:migrate
-pnpm dev
-```
-
-前端默认 `http://127.0.0.1:5173`，API 默认监听本机 3001 端口。`pnpm dev` 启动 API 和 Web；RAG 所需向量服务须另开终端启动：
-
-```sh
+if (!(Test-Path apps/api/.env)) { Copy-Item apps/api/.env.example apps/api/.env }
+docker compose up -d --wait
 pnpm --filter @gongxu/embedding model:download
-pnpm --filter @gongxu/embedding build
-pnpm --filter @gongxu/embedding start
 ```
 
-独立服务器部署、HTTPS 反向代理补丁和外部环境准备见[部署与重新部署说明](docs/DEPLOYMENT.md)。
+数据库模板与本机 Compose 示例配套。将 `apps/api/.env` 中对应的向量配置设为：
 
-模型下载与哈希核验见 [Embedding 运行说明](apps/embedding/README.md)。25 个数据库迁移、配置模板及锁文件均保留。已有 Windows 本机环境可参考[启动与恢复说明](docs/STARTUP-AND-VERIFICATION.md)；首次安装、真实数据库与浏览器联调须与离线测试分别验证。
+```dotenv
+EMBEDDING_BASE_URL=http://127.0.0.1:3010/v1
+EMBEDDING_API_KEY=
+EMBEDDING_MODEL=bge-small-zh-v1.5-q8-75c43b0-cls-w400-v1
+```
 
-## 测试与验证范围
+使用 AI 生成时，另在本地填写 `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`。真实凭据只保存在本地环境文件中。首次准备完成后，用一条命令启动：
 
-```sh
+```powershell
+pnpm start:local
+```
+
+打开 [工作台](http://127.0.0.1:5173/)。脚本执行增量迁移，按需构建并启动 Web、API 和向量服务。可分别检查 [API 与数据库](http://127.0.0.1:3001/ready) 和 [向量服务](http://127.0.0.1:3010/ready)。模型下载与校验见[向量服务说明](apps/embedding/README.md)。
+
+## 实测与复验
+
+2026-12-16 在本机独立 PostgreSQL 16.15 + pgvector 0.8.7 上完成复验。数据库从 027 升至 028，再次运行迁移后原会话仍然有效。
+
+| 验证项 | 本轮结果 |
+| --- | --- |
+| 类型检查、生产构建 | 三个应用均通过 |
+| 真库主套件 | **270 / 270**，Web 66、API 196、向量服务 8 |
+| [班级并发读取](apps/api/src/teaching/classroom-concurrency.test.ts) | 60 个独立学生会话并发请求，60 次 HTTP 200；连接池上限 10，本机 Fastify 注入测得 P95 **107 ms** |
+| [最后 1 个调用额度](apps/api/src/ai/dispatch-postgres.test.ts) | 5 个并发请求竞争，向本机模拟模型服务派发 1 次 |
+| [旧浏览器兼容回归](scripts/abort-compat.test.mjs) | 模拟缺少 `AbortSignal.any` 和 `timeout`，单独验证取消、超时和清理，1 / 1 通过 |
+
+```powershell
 pnpm typecheck
 pnpm build
-pnpm verify
-# 仅查看离线检查计划：
-node scripts/verify.mjs --suite=offline --list
+pnpm test
+node --test scripts/abort-compat.test.mjs
 ```
 
-`pnpm verify` 的默认套件为离线构建、类型、单元与合成夹具检查；数据库、浏览器和真实模型不是同一测试范围。详细命令、当前整理复核结果及未运行项见[验证记录](docs/REVIEW-STATUS.md)。
+常规 `pnpm test` 未接测试库时，本轮有 242 项通过、2 个真库测试组跳过。要复验完整的 270 项，先完成构建，再以普通用户执行下列命令。本机需有带 pgvector 的 PostgreSQL 工具；若不在 PATH 中，将 `GONGXU_TEST_PG_BIN` 指向其 `bin` 目录。脚本新建独立临时实例，结束后自动清理。
 
-2026-11-13 最终源码包解压副本中，在该测试副本应用已部署的本机代理补丁后，API、Embedding 和 Web 的类型检查及构建通过，267 项单元与合成夹具测试通过，另 3 项动态启动器测试未运行。使用独立复制的已有依赖，没有重跑全新安装、真实数据库、浏览器、模型或启动完整服务。此前仓库整理检查与服务器验证另列时间和范围，不合并为本批结果。
+```powershell
+node scripts/verify-classroom-local.mjs
+```
 
-以上结果不等于独立教师质量评审、真实课堂效果、全部设备适配或所有环境首次安装均通过。
+## 源码导航与许可
 
-## AI 使用与团队职责
+```text
+apps/web/             工作台、教学三端、版本对比与学习成长
+apps/api/             业务服务、权限、检索、测试与 migrations/001–028
+apps/embedding/       本地中文向量服务与模型校验清单
+knowledge/            教学资料
+evaluation/           评测用例与协议
+scripts/              启动、构建辅助和复验脚本
+docs/                 教学操作与工程说明
+```
 
-作品主要由 AI 完成，曾国睿辅助完成。AI 参与代码、测试、教学资料和技术文档制作；演示旁白由曾国睿本人录制。AI 产出不自动记为成员独立贡献，分工安排不作为已完成工作量的证明。
-
-| 成员 | 职责安排 |
-| --- | --- |
-| 曾国睿 | 项目协调、AI 方案与提示词审阅、本人配音及提交 |
-| 施嘉怡 | 前端界面与交互 |
-| 熊海斐 | 后端、数据及工程维护 |
-
-真实调用的时间、范围与失败记录见 [AI 补验报告](docs/AI-LONG-PLAN-V10.md)和[历史响应审核材料](docs/AI-REVIEW-PACK-V7.md)。第三方组件、外部模型及素材的说明与许可仍保留，见[原创与许可说明](docs/ORIGINALITY-AND-LICENSE-V8.md)。
-
-## 必要限制
-
-- V10 长需求补验的 13 段结构检查通过，但合并得到 **86 项候选，超过 80 项上限，另有 40 项未决，未最终采纳**；显式跨段依赖和引用来源为空，独立人工质量审核未完成。
-- 长需求完整分段目前主要用于规划，测试、文档和代码审查仍有明确上下文长度限制。结构通过、HTTP 成功或任务数量不能证明语义完整与引用支持。
-- 生成测试用例不等于执行了学生程序；教师接受阶段成果不会自动把未执行、阻塞或失败改成通过。
-- 公开课程和演示使用合成教学资料，现有验证不证明真实课堂推广或教学效果提升。
-
-## 源码包与历史资料
-
-评委需要真实开发历史时，应使用本仓库。独立源码 ZIP 的导出说明见[源码包说明](docs/SOURCE-PACKAGE.md)，ZIP 不包含 `.git`。
-
-旧交接、接续、待办、空白贡献表、咨询稿、视频模板及旧 PDF/PPT/字幕归入 [历史归档](docs/archive/README.md)，不作为当前 V10 交付状态。其原文时间与原始失败记录保留；从当前路径移走文件不会消除历史提交中的内容。
+项目业务源码由团队维护，公开供竞赛评审与学习查阅。仓库未单独授予开源许可；第三方组件沿用各自许可，详见[前端依赖声明](apps/web/public/THIRD-PARTY-LICENSES.txt)与[星环组件来源](apps/web/public/previews/vendor/NOTICE.txt)。

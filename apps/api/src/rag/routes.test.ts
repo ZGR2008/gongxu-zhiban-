@@ -52,6 +52,10 @@ test('RAG answer refuses unsupported citations and returns only actual retrieved
   const ok = await app.inject(options);
   assert.equal(ok.statusCode, 200);
   assert.equal(ok.json().sources[0].id, hit.id);
+  for(const citation of [hit.id,'00000000-0000-4000-8000-000000000099']){
+    answer='```json\n'+JSON.stringify({answer:'核对原文',citations:[citation]})+'\n```';
+    assert.equal((await app.inject(options)).statusCode,citation===hit.id?200:502);
+  }
   await app.close();
 });
 
@@ -59,7 +63,7 @@ test('RAG answer does not call model when no evidence is retrieved', async () =>
   const app = Fastify(); let called = false;
   await registerKnowledgeRoutes(app, store, pool, embedding, ai, { retrieve: async () => [], complete: async () => { called = true; return ''; } });
   const response = await app.inject({ method: 'POST', url: '/knowledge/answer', headers: auth, payload: { query: '无来源的问题' } });
-  assert.equal(response.statusCode, 200); assert.equal(response.json().reason, 'no_evidence'); assert.equal(called, false);
+  assert.equal(response.statusCode, 200); assert.equal(response.json().reason, 'no_evidence'); assert.equal(response.json().status,'insufficient_evidence'); assert.equal(called, false);
   await app.close();
 });
 
@@ -86,6 +90,7 @@ test('RAG evidence status cannot bypass citation identity or justify an uncited 
       {status:'insufficient_evidence',answer:'不足',citations:[hit.id]},
       {status:'insufficient_evidence',answer:'不足',citations:['00000000-0000-4000-8000-000000000099']},
       {status:'answered',answer:'无引用回答',citations:[]},
+      {status:'answered',answer:'同一来源重复引用',citations:[hit.id,hit.id]},
       {status:'unsupported_status',answer:'错误状态',citations:[hit.id]},
     ]){output=value;assert.equal((await app.inject(request)).statusCode,502);}
     output={status:'answered',answer:'带有效来源的建议，仍需人工核对。',citations:[hit.id]};

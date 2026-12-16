@@ -14,8 +14,8 @@ const auth = { authorization: `Bearer ${'a'.repeat(64)}` };
 test('AI config is explicit and validates complete configuration', () => {
   assert.equal(loadAiConfig({}), undefined);
   assert.throws(() => loadAiConfig({ AI_MODEL: 'x' }), /configured together/);
-  assert.throws(() => loadAiConfig({ AI_MODEL: 'x', AI_API_KEY: 'X', AI_BASE_URL: 'file:///etc' }), /HTTP/);
-  assert.equal(loadAiConfig({ AI_MODEL: 'm', AI_API_KEY: 'X', AI_BASE_URL: 'https://example.test/v1/' })?.baseUrl, 'https://example.test/v1');
+  assert.throws(() => loadAiConfig({ AI_MODEL: 'x', AI_API_KEY: 'x', AI_BASE_URL: 'file:///etc' }), /HTTP/);
+  assert.equal(loadAiConfig({ AI_MODEL: 'm', AI_API_KEY: 'k', AI_BASE_URL: 'https://example.test/v1/' })?.baseUrl, 'https://example.test/v1');
 });
 
 test('chat sends configured model and accepts only a genuine valid response', async () => {
@@ -94,6 +94,10 @@ test('analysis requires authorization and ownership, and persists successful res
   const path = `/projects/${projectId}/requirements/analyze`;
   assert.equal((await app.inject({ method: 'POST', url: path, payload: { idea: '校园项目' } })).statusCode, 401);
   assert.equal((await app.inject({ method: 'POST', url: path, headers: auth, payload: { idea: '' } })).statusCode, 400);
+  const tooLong = await app.inject({ method:'POST', url:path, headers:auth, payload:{idea:'文'.repeat(9_999)+'📚'} });
+  assert.equal(tooLong.statusCode,400);
+  assert.equal(tooLong.json().error,'invalid_input');
+  assert.deepEqual(saved,[]);
   assert.equal((await app.inject({ method: 'POST', url: '/projects/befb5442-8de2-4b6e-bd1f-58ea8feff682/requirements/analyze', headers: auth, payload: { idea: '项目' } })).statusCode, 404);
   const response = await app.inject({ method: 'POST', url: path, headers: auth, payload: { idea: '校园项目' } });
   assert.equal(response.statusCode, 201); assert.equal(response.json().requirement.status, 'draft'); assert.deepEqual(saved, ['需求草稿']);

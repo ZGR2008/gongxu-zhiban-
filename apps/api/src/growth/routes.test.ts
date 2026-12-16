@@ -10,9 +10,9 @@ const project = 'f121f4c1-2ec0-4d1f-8d9c-38a761d788be';
 const task = 'd3d80f1c-5c71-4f7d-b3a6-cd8af99c3e9d';
 const auth = { authorization: `Bearer ${'a'.repeat(64)}` };
 const store = { userBySession: async () => ({ id: owner }) } as unknown as ProjectStore;
-const empty = { projects: 0, confirmedRequirements: 0, tasksTotal: 0, todo: 0, doing: 0, review: 0, done: 0, blocked: 0, codeReviews: 0, syntaxFindings: 0, testCases: 0, executedTests: 0, passedTests: 0, failedTests: 0, blockedTests: 0 };
+const empty = { events:[], projects: 0, requirementsProjects: 0, reviewedProjects: 0, confirmedRequirements: 0, tasksTotal: 0, todo: 0, doing: 0, review: 0, done: 0, blocked: 0, codeReviews: 0, syntaxFindings: 0, testCases: 0, executedTests: 0, passedTests: 0, failedTests: 0, blockedTests: 0 };
 
-test('growth returns honest empty state and scopes each query to owner', async t => {
+test('growth reads the aggregate and events from one owner-scoped snapshot', async t => {
   const queries: { sql: string; values: unknown[] }[] = [];
   const pool = { query: async (sql: string, values: unknown[]) => { queries.push({ sql, values }); return { rows: sql.startsWith('WITH') ? [empty] : [] }; } } as unknown as Pool;
   const app = Fastify(); await registerGrowthRoutes(app, store, pool); t.after(() => app.close());
@@ -20,7 +20,11 @@ test('growth returns honest empty state and scopes each query to owner', async t
   const response = await app.inject({ url: '/growth', headers: auth });
   assert.equal(response.statusCode, 200); assert.deepEqual(response.json().events, []);
   assert.deepEqual(response.json().recommendations, []); assert.equal(response.json().counts.projects, 0);
-  assert.equal(queries.length, 2); assert.ok(queries.every(q => q.values[0] === owner && q.sql.includes('owner_id=$1')));
+  assert.equal(queries.length,1);
+  assert.deepEqual(queries[0].values,[owner,false]);
+  assert.equal(queries[0].sql.match(/owner_id=\$1/g)?.length,6);
+  assert.match(queries[0].sql,/ORDER BY at DESC,event_id LIMIT 30/);
+  assert.deepEqual(response.json().coverage,{requirementsProjects:0,reviewedProjects:0});
   assert.match(response.json().disclaimer, /不代表编程能力测评/);
 });
 
@@ -31,11 +35,12 @@ test('recommendations explain real evidence and do not assume findings are still
 });
 
 test('growth validates requested scope and never derives next actions from historical totals',async t=>{
-  let reads=0;const pool={query:async(sql:string)=>{reads++;return {rows:sql.startsWith('WITH')?[{...empty,tasksTotal:1,blocked:1,testCases:1,executedTests:1,failedTests:1}]:[]};}} as unknown as Pool;
+  let reads=0;const pool={query:async(sql:string)=>{reads++;return {rows:sql.startsWith('WITH')?[{...empty,tasksTotal:1,blocked:1,blocked_tasks:project,testCases:1,executedTests:1,failedTests:1}]:[]};}} as unknown as Pool;
   const app=Fastify();await registerGrowthRoutes(app,store,pool);t.after(()=>app.close());
   assert.equal((await app.inject({url:'/growth?scope=invalid',headers:auth})).statusCode,400);assert.equal(reads,0);
   const history=await app.inject({url:'/growth?scope=history',headers:auth});assert.equal(history.statusCode,200);assert.equal(history.json().scope,'history');assert.deepEqual(history.json().recommendations,[]);assert.match(history.json().disclaimer,/不代表当前需求已验证/);
   const current=await app.inject({url:'/growth',headers:auth});assert.equal(current.json().scope,'current');assert.deepEqual(current.json().recommendations.map((row:{code:string})=>row.code),['blocked_tasks','failed_tests']);
+  assert.deepEqual(current.json().recommendations.map((row:{projectId:string|null})=>row.projectId),[project,null]);
 });
 
 test('task update checks authentication, validates status and owner, then audits atomically', async t => {

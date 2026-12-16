@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {deflateSync} from 'node:zlib';
 import { extractPdf, pdfParserAvailable } from './pdf.js';
+import { chunkPages } from './chunk.js';
 
 test('PDF extraction retains page references and disables dynamic evaluation', async () => {
   let destroyed = false;
@@ -12,6 +13,17 @@ test('PDF extraction retains page references and disables dynamic evaluation', a
   } });
   assert.deepEqual(pages.map((page) => page.page), [1, 2]);
   assert.equal(destroyed, true);
+});
+
+test('citation offsets refer to the full extracted page including initial whitespace', async () => {
+  const original = '  附录📘正文  ';
+  const pages = await extractPdf(Buffer.from('%PDF-1.7'), { getDocument: () => ({
+    promise: Promise.resolve({numPages:1, getPage:async()=>({getTextContent:async()=>({items:[{str:original}]})})}), destroy: async()=>{},
+  }) });
+  const [chunk] = chunkPages(pages);
+  assert.equal(chunk.page, 1);
+  assert.equal(chunk.startOffset, 2);
+  assert.equal(original.slice(chunk.startOffset, chunk.endOffset), chunk.content);
 });
 
 test('invalid and scanned PDFs do not pretend to contain extracted text', async () => {

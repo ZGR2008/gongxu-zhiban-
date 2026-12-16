@@ -6,10 +6,13 @@ import { CopyButton } from "../components/ContentView";
 import { missions, missionBrief, type Mission } from "./workbench-data";
 import type { Api } from "./WorkbenchShared";
 
-const categoryIcons: Record<string, IconName> = {
-  业务系统: "projects",
-  效率工具: "layers",
-  "AI 应用": "spark",
+const missionIcons: Record<string, IconName> = {
+  "campus-books": "knowledge",
+  "room-reservation": "calendar",
+  "repair-desk": "repair",
+  "study-cards": "layers",
+  "club-events": "group",
+  "course-rag": "mentor",
 };
 function readFavorites() {
   try {
@@ -93,12 +96,7 @@ export default function Missions({
     <section className="wb-page mission-library">
       <div className="mission-hero">
         <div>
-          <span className="eyebrow">PRACTICE / EXPLORE / BUILD</span>
-          <h2>
-            找到你的下一次
-            <br />
-            <span>工程实践。</span>
-          </h2>
+          <h2>按场景选择实训任务</h2>
           <p>
             从具体场景出发，把需求、规划、审查、测试与交付连成一次完整练习。
           </p>
@@ -127,8 +125,7 @@ export default function Missions({
             交付
           </span>
           <div className="blueprint-core">
-            <UiIcon name="spark" size={34} />
-            <small>YOUR NEXT BUILD</small>
+            <UiIcon name="projects" size={34} />
           </div>
         </div>
       </div>
@@ -200,9 +197,10 @@ export default function Missions({
             >
               <div className="mission-card-top">
                 <span className="mission-symbol">
-                  <UiIcon name={categoryIcons[item.category]} size={26} />
+                  <UiIcon name={missionIcons[item.id] ?? "projects"} size={26} />
                 </span>
-                <span className="small-tag">{item.level}</span>
+                <span className="mission-level" data-level={item.level}>{item.level}</span>
+                <span className="mission-field">{item.category}</span>
                 <button
                   type="button"
                   className="mission-bookmark"
@@ -213,9 +211,6 @@ export default function Missions({
                   <UiIcon name="bookmark" size={17} />
                 </button>
               </div>
-              <span className="mission-category">
-                {item.category} / ORIGINAL BRIEF
-              </span>
               <h3>{item.title}</h3>
               <p>{item.tagline}</p>
               <div className="mission-skills">
@@ -299,15 +294,14 @@ function MissionDetail({
         className="text-link wb-back"
         onClick={() => navigate("/missions")}
       >
-        ← 返回实训任务库
+        返回实训任务库
       </button>
       <div className="mission-detail-title">
         <div>
-          <span className="eyebrow">
-            ORIGINAL PRACTICE BRIEF / {mission.level}
-          </span>
           <h2>{mission.title}</h2>
           <p>{mission.tagline}</p>
+          <span className="mission-level" data-level={mission.level}>{mission.level}</span>
+          <span className="mission-field">{mission.category}</span>
         </div>
         <button
           type="button"
@@ -367,7 +361,7 @@ function MissionDetail({
             </ul>
           </section>
           <section className="mission-stretch">
-            <UiIcon name="spark" size={19} />
+            <UiIcon name="checkpoint" size={19} />
             <div>
               <h3>完成后，再挑战一步</h3>
               <p>{mission.stretch}</p>
@@ -375,7 +369,6 @@ function MissionDetail({
           </section>
         </div>
         <aside className="mission-start">
-          <span className="eyebrow">START YOUR PRACTICE</span>
           <h3>把任务书带进工作台</h3>
           <p>
             创建后会写入项目简介，并进入需求编辑区。你可以修改任务范围，再保存和确认需求。
@@ -405,7 +398,7 @@ function MissionDetail({
           </form>
           {notice && <p className="alert success" role="status">{notice}</p>}
           <p className="muted-text" role="status">{busy?"创建请求处理中；离开不会撤销已发出的创建请求。":dirty?"名称尚未保存，离开前可以保存、放弃或取消。":"创建只保存项目和任务书，不调用模型。"}</p>
-          {created && <button type="button" className="text-link" onClick={()=>protect(()=>navigate(`/projects/${created.id}/requirements`))}>打开已创建项目 →</button>}
+          {created && <button type="button" className="text-link" onClick={()=>protect(()=>navigate(`/projects/${created.id}/requirements`))}>打开已创建项目</button>}
           <dl>
             <div>
               <dt>练习层次</dt>

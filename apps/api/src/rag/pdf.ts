@@ -38,10 +38,10 @@ export async function extractPdf(bytes: Uint8Array, engine?: PdfEngine): Promise
     const pages: TextPage[] = []; let total = 0;
     for (let page = 1; page <= document.numPages; page++) {
       const content = await (await document.getPage(page)).getTextContent();
-      const text = content.items.map((item) => typeof item === 'object' && item !== null && 'str' in item && typeof item.str === 'string' ? item.str : '').join(' ').trim();
+      const text = content.items.map((item) => typeof item === 'object' && item !== null && 'str' in item && typeof item.str === 'string' ? item.str : '').join(' ');
       total += text.length;
       if (total > 200_000) throw new PdfError('pdf_text_too_large');
-      if (text) pages.push({ page, text });
+      if (text.trim()) pages.push({ page, text });
     }
     if (!pages.length) throw new PdfError('pdf_no_text');
     return pages;

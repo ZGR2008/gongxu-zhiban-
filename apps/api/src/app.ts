@@ -1,5 +1,9 @@
 import Fastify from 'fastify';
+import {hasInvalidText} from './text-boundary.js';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import {startSessionMaintenance} from './session-maintenance.js';
+import {registerAccountSecurity} from './account-security.js';
 import { registerProjectRoutes,authorizeRequest } from './project-routes.js';
 import {registerTeachingRoutes} from './teaching/routes.js';
 import {aiCaller} from './teaching/quota.js';
@@ -26,23 +30,41 @@ export interface DatabaseCheck {
   end: () => Promise<void>;
 }
 
-export async function createApp(options: { database?: DatabaseCheck; pool?: Pool; projectStore?: ProjectStore; aiConfig?: AiConfig; aiGenerationStore?: AiGenerationStore; embeddingConfig?: EmbeddingConfig; corsOrigin: string; logger?: boolean }) {
+export async function createApp(options: { database?: DatabaseCheck; pool?: Pool; projectStore?: ProjectStore; aiConfig?: AiConfig; aiGenerationStore?: AiGenerationStore; embeddingConfig?: EmbeddingConfig; corsOrigin: string; logger?: boolean; trustProxy?:false|string[]; sessionCleanupMinutes?:number }) {
   const versions = (await migrationFiles()).map(file => file.slice(0, -4));
-  const app = Fastify({ logger: options.logger ?? false });
+  const app=Fastify({trustProxy:options.trustProxy??false,logger:options.logger?{
+    // Log the route template only. Search terms, tokens and IDs do not belong in request logs.
+    serializers:{req:req=>({method:req.method,route:req.routeOptions?.url})},
+    redact:['req.headers.authorization','req.headers.cookie','res.headers["set-cookie"]']}:false});
+  app.decorateRequest('authLookup',undefined);
+  app.decorateRequest('sessionEpoch',undefined);
+  await app.register(helmet,{contentSecurityPolicy:{useDefaults:false,directives:{
+    defaultSrc:["'none'"],baseUri:["'none'"],frameAncestors:["'self'"],formAction:["'none'"]
+  }},strictTransportSecurity:false});
+  app.addHook('onRequest',async(req,reply)=>{
+    if(req.headers.authorization||req.url.startsWith('/auth/'))reply.header('Cache-Control','no-store');
+  });
+  app.addHook('preValidation',async(request,reply)=>{
+    if(hasInvalidText(request.body)||hasInvalidText(request.query)||hasInvalidText(request.params)){
+      return reply.code(400).send({error:'invalid_input'});
+    }
+  });
+  app.setNotFoundHandler((_request,reply)=>reply.code(404).send({error:'not_found'}));
   app.setErrorHandler((error, _request, reply) => {
     const candidate = typeof error === 'object' && error !== null && 'statusCode' in error ? error.statusCode : undefined;
-    const status = typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500;
+    const status = typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 400 && candidate < 500 ? candidate : 500;
     if (status === 500) app.log.error('Request failed');
     return reply.code(status).send({ error: status === 500 ? 'internal_error' : 'invalid_request' });
   });
   await app.register(cors, { origin: options.corsOrigin });
   app.addHook('preHandler',(request,_reply,done)=>{
-    if(!options.pool||!options.projectStore){done();return;}
+    if(!options.projectStore){done();return;}
     void authorizeRequest(request,options.projectStore).then(user=>{
-      if(user)aiCaller.run({pool:options.pool!,userId:user.id},done);else done();
+      if(user&&options.pool)aiCaller.run({pool:options.pool!,userId:user.id},done);else done();
     }).catch(done);
   });
   await registerProjectRoutes(app, options.projectStore);
+  await registerAccountSecurity(app,options.pool,options.projectStore);
   await registerTeachingRoutes(app,options.projectStore,options.pool,options.aiConfig);
   await registerAiRoutes(app, options.projectStore, options.aiConfig, options.aiGenerationStore);
   await registerKnowledgeRoutes(app, options.projectStore, options.pool, options.embeddingConfig, options.aiConfig);
@@ -67,6 +89,10 @@ export async function createApp(options: { database?: DatabaseCheck; pool?: Pool
       return reply.code(503).send({ status: 'not_ready', database: 'unavailable' });
     }
   });
-  app.addHook('onClose', async () => { await options.database?.end(); });
+  let stopMaintenance:(()=>Promise<void>)|undefined;
+  if(options.pool&&options.sessionCleanupMinutes) {
+    app.addHook('onReady',async()=>{stopMaintenance=startSessionMaintenance(options.pool!,options.sessionCleanupMinutes!*60_000,()=>app.log.warn('Expired session cleanup was deferred'));});
+  }
+  app.addHook('onClose',async()=>{await stopMaintenance?.();await options.database?.end();});
   return app;
 }

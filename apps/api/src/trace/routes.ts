@@ -7,9 +7,9 @@ import {requirementItems,itemEvidence,type RequirementItem,type EvidenceCase,typ
 import {taskTestEvidence,type TaskTestLink} from './task-test.js';
 
 const params=z.object({projectId:z.string().uuid()});
-const linkInput=z.object({itemId:z.string().uuid(),targetId:z.string().uuid(),targetKind:z.enum(['task','case']),decision:z.enum(['confirmed','rejected']),note:z.string().trim().min(3).max(2000),expectedCaseRevision:z.number().int().positive().optional()}).strict();
+const linkInput=z.object({itemId:z.string().uuid(),targetId:z.string().uuid(),targetKind:z.enum(['task','case']),decision:z.enum(['confirmed','rejected']),note:z.string().trim().min(3).max(2000),expectedCaseRevision:z.number().int().positive().max(2147483647).optional()}).strict();
 const changeInput=z.object({itemId:z.string().uuid(),predecessorId:z.string().uuid(),note:z.string().trim().min(3).max(2000)}).strict();
-const pairInput=z.object({itemId:z.string().uuid(),taskId:z.string().uuid(),caseId:z.string().uuid(),expectedCaseRevision:z.number().int().positive(),decision:z.enum(['confirmed','rejected']),note:z.string().trim().min(3).max(2000)}).strict();
+const pairInput=z.object({itemId:z.string().uuid(),taskId:z.string().uuid(),caseId:z.string().uuid(),expectedCaseRevision:z.number().int().positive().max(2147483647),decision:z.enum(['confirmed','rejected']),note:z.string().trim().min(3).max(2000)}).strict();
 
 export async function registerTraceRoutes(app:FastifyInstance,store?:ProjectStore,pool?:Pool){
   async function access(request:FastifyRequest,reply:FastifyReply){

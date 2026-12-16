@@ -3,7 +3,7 @@ import type {Pool} from 'pg';import {z} from 'zod';
 import type {ProjectStore} from '../project-store.js';import {authorizeRequest} from '../project-routes.js';
 import {segmentPack} from './segments.js';
 const params=z.object({projectId:z.string().uuid(),versionId:z.string().uuid()}).strict();
-const input=z.object({segmentKey:z.string().regex(/^SEG-[a-f0-9]{20}$/),sourceHash:z.string().regex(/^[a-f0-9]{64}$/),decision:z.enum(['accepted','needs_changes']),note:z.string().trim().min(3).max(2000),expectedRevision:z.number().int().nonnegative()}).strict();
+const input=z.object({segmentKey:z.string().regex(/^SEG-[a-f0-9]{20}$/),sourceHash:z.string().regex(/^[a-f0-9]{64}$/),decision:z.enum(['accepted','needs_changes']),note:z.string().trim().min(3).max(2000),expectedRevision:z.number().int().nonnegative().max(2147483647)}).strict();
 const fields='segment_key AS "segmentKey",source_hash AS "sourceHash",decision,note,revision,reviewed_at AS "reviewedAt"';
 export async function registerSegmentRoutes(app:FastifyInstance,store?:ProjectStore,pool?:Pool){
  async function access(req:FastifyRequest,reply:FastifyReply){

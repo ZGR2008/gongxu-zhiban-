@@ -1,3 +1,6 @@
+import {PrintReport} from '../components/PrintReport';
+import {useToast} from '../components/Toast';
+import { LoadingState } from '../components/LoadingState';
 import { useRef,useState } from "react";
 import {useEditGuard,useUnsavedEdit} from '../components/EditGuard';
 import { UiIcon, type IconName } from "../components/UiIcon";
@@ -41,13 +44,14 @@ export default function Delivery({
   unavailable,
   request,
   navigate,
-}: PageProps) {
+  projectId,
+}: PageProps & {projectId?:string}) {
   const {protect}=useEditGuard();
-  const [choice, setChoice] = useState("");
+  const [choice, setChoice] = useState(projectId??"");
   const [revision, setRevision] = useState(0);
   const project =
     !loading && !unavailable
-      ? (projects.find((item) => item.id === choice) ?? projects[0])
+      ? (projects.find((item) => item.id === choice) ?? (projectId ? undefined : projects[0]))
       : undefined;
   const detail = useApiResource<{ requirements: Requirement[] }>(
     request,
@@ -57,6 +61,8 @@ export default function Delivery({
   const confirmed = [...(detail.data?.requirements ?? [])]
     .sort((a, b) => b.version - a.version)
     .find((item) => item.status === "confirmed");
+  if (!project && projectId && !loading && !unavailable && projects.length)
+    return <div className="state-block"><h2>无法打开指定项目的交付检查</h2><p>请核对当前账号的项目目录。</p><button type="button" className="button secondary" onClick={()=>navigate('/delivery')}>打开交付检查</button></div>;
   if (!project)
     return (
       <EmptyProjects
@@ -69,8 +75,7 @@ export default function Delivery({
     <section className="wb-page delivery-center">
       <div className="wb-page-heading">
         <div>
-          <span className="eyebrow">REVIEW / EVIDENCE / HANDOFF</span>
-          <h2>让交付，经得起逐项核对。</h2>
+          <h2>人工交付核对</h2>
           <p>
             先查看已有成果，再记录人工检查结论。清单勾选不会改变项目、任务或测试状态。
           </p>
@@ -114,9 +119,7 @@ export default function Delivery({
           retry={() => setRevision((value) => value + 1)}
         />
       ) : !detail.data ? (
-        <div className="wb-empty" role="status">
-          正在读取项目资料…
-        </div>
+        <LoadingState>正在读取项目资料…</LoadingState>
       ) : (
         <DeliveryBoard
           key={deliveryKey(project.id, confirmed?.id)}
@@ -162,7 +165,7 @@ function DeliveryBoard({
     const next={record,error,dirty:Boolean(error)};savedRef.current=next;setSaved(next);return !error;
   }
   useUnsavedEdit(`delivery:${key}`,{label:'尚未保存的本机交付核对',dirty:saved.dirty,save:async()=>persist(savedRef.current.record)});
-  const [notice, setNotice] = useState("");
+  const notify=useToast();
   const [downloadError, setDownloadError] = useState("");
   const base = `/projects/${encodeURIComponent(project.id)}`;
   const runs = useApiResource<{ runs: Run[] }>(
@@ -204,7 +207,7 @@ function DeliveryBoard({
   const staleDocumentTypes=new Set(versionDocs.filter(doc=>documentEvidence(doc,currentEvidence).status!=='current').map(doc=>doc.type));
   const evidence: Record<CheckId, string> = {
     requirements: requirement
-      ? `已有已确认需求 V${requirement.version}`
+      ? `已确认需求 V${requirement.version}`
       : "尚无已确认需求，请先确认实训范围",
     plan: runs.error
       ? "规划记录暂不可用"
@@ -225,7 +228,7 @@ function DeliveryBoard({
       ? "文档暂不可用"
       : docs.loading
         ? "正在读取文档记录…"
-        : !documentSummaryReady?'完整版本文档目录暂不可用，请刷新核对':`${new Set(versionDocs.map((item) => item.type)).size} 类当前需求文档已保存（完整目录，各类最新一份）；${staleDocumentTypes.size} 类有来源变化或缺少快照，须复核内容`,
+        : !documentSummaryReady?'完整版本文档目录暂不可用，请刷新核对':`${new Set(versionDocs.map((item) => item.type)).size} 类当前需求文档已保存（完整目录，各类最新一份）` + (staleDocumentTypes.size ? `。${staleDocumentTypes.size} 类有来源变化或缺少快照，须复核内容` : ""),
     demo: "平台没有自动检查部署、仓库访问或正式竞赛材料",
   };
   const completed = deliveryChecks.filter(
@@ -244,26 +247,28 @@ function DeliveryBoard({
       },
     };
     persist(next);
-    setNotice("");
   }
-  const report = [
+  const reportHeader = [
     `# ${project.name} · 人工交付核对`,
     `导出时间：${new Date().toLocaleString("zh-CN")}`,
     `依据：${requirement ? `已确认需求 V${requirement.version}` : "尚无已确认需求"}`,
     `人工确认 ${completed}/6 项，${blocked} 项待处理。此统计不是自动验收或项目完成结论。`,
-    `另有 ${staleChecks.length} 项旧核对缺少当前依据，需重新核对；原备注保留。`,
-    "核对记录保存在当前浏览器；下方成果摘要来自本次读取。",
-    ...deliveryChecks.flatMap((item) => [
+    ...(staleChecks.length ? [`另有 ${staleChecks.length} 项旧核对缺少当前依据，请保留原备注并重新核对。`] : []),
+    "核对记录保存在当前浏览器。下方成果摘要来自本次读取。",
+  ].join("\n\n");
+  const reportSections = deliveryChecks.map((item) => [
       `## ${item.title}`,
       `人工状态：${{ todo: "待核对", checked: "已人工核对", blocked: "待处理" }[saved.record.items[item.id].status]}`,
       `依据核对：${saved.record.items[item.id].status==='checked'&&!isCurrent(item.id)?'已变化或不可核对，旧结论不计入本次确认':'以本次读取范围为准，非自动验收'}`,
       `成果摘要：${evidence[item.id]}`,
       `备注：${saved.record.items[item.id].note || "尚未填写"}`,
-    ]),
+    ].join("\n\n"));
+  reportSections.push([
     "## 数据范围",
     deliveryReadScope,
     "测试结果由人工登记。没有运行用户代码，也没有检查线上部署。记录存在不等于通过验收。",
-  ].join("\n\n");
+  ].join("\n\n"));
+  const report = [reportHeader,...reportSections].join("\n\n");
   return (
     <div className="delivery-grid" aria-busy={docs.loading}>
       <div>
@@ -353,8 +358,7 @@ function DeliveryBoard({
           ))}
         </div>
       </div>
-      <aside className="delivery-summary">
-        <span className="eyebrow">YOUR HANDOFF CHECKLIST</span>
+      <aside className="delivery-summary" data-surface="focus">
         <h3>交付前，最后一次核对</h3>
         <div className="delivery-count">
           <strong>{docs.loading?'—':completed}</strong>
@@ -377,13 +381,14 @@ function DeliveryBoard({
               ? "清单已人工填写完成，请结合真实成果复核。"
               : "逐项检查，并把未完成事项留在清单中。"}
         </p>
+        <div className="delivery-export-actions">
         <button
           type="button"
           className="button primary"
           onClick={() => {
             try {
               downloadText(`handoff-${project.id.slice(0, 8)}.md`, report);
-              setNotice("已发起交付清单下载。");
+              notify("已发起交付清单下载。");
               setDownloadError("");
             } catch {
               setDownloadError("下载未能开始，请使用复制清单保留内容。");
@@ -392,12 +397,9 @@ function DeliveryBoard({
         >
           导出交付清单 <UiIcon name="delivery" size={16} />
         </button>
+        <PrintReport report={reportHeader} sections={reportSections} disabled={docs.loading||saved.dirty}/>
         <CopyButton value={report} label="复制交付清单" />
-        {notice && (
-          <p className="delivery-download-note" role="status">
-            {notice}
-          </p>
-        )}
+        </div>
         {downloadError && (
           <p className="wb-warning" role="alert">
             {downloadError}

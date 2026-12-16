@@ -30,10 +30,33 @@ export class LongPlanWorker {
  readonly dispatcher=randomUUID();private running:Promise<void>|null=null;private timer:ReturnType<typeof setTimeout>|null=null;
  private stopped=false;private active:{id:string;controller:AbortController}|null=null;
  constructor(readonly store:LongPlanStore,readonly ai:AiConfig|undefined,readonly embedding?:EmbeddingConfig,readonly deps:WorkerDeps={}){}
+ // The dispatcher spans several transactions. Never return an uncertain
+ // lock owner to the pool, even when the connection fails during acquisition.
+ private async withDispatcher(work:(db:PoolClient,lost:AbortSignal)=>Promise<void>){
+  const db=await this.store.pool.connect(),lost=new AbortController();
+  const broken=()=>lost.abort();
+  db.on('error',broken);
+  let discard=true;
+  try{
+   const locked=(await db.query<{ok:boolean}>('SELECT pg_try_advisory_lock(71931,1) AS ok')).rows[0]?.ok;
+   if(locked===false){discard=false;return;}
+   if(locked!==true)throw new Error('dispatcher_lock_unavailable');
+   try{await work(db,lost.signal);}
+   finally{
+    if(!lost.signal.aborted){
+     const unlocked=await db.query<{ok:boolean}>('SELECT pg_advisory_unlock(71931,1) AS ok');
+     discard=unlocked.rows[0]?.ok!==true;
+    }
+   }
+  }finally{
+   db.off('error',broken);
+   db.release(discard||lost.signal.aborted);
+  }
+ }
  async recover(){
-  const db=await this.store.pool.connect();let locked=false;
-  try{locked=(await db.query<{ok:boolean}>('SELECT pg_try_advisory_lock(71931,1) AS ok')).rows[0].ok;if(!locked)return;
+  await this.withDispatcher(async db=>{
    await db.query('BEGIN');
+   try{
    const jobs=(await db.query<Job>("SELECT * FROM long_plan_jobs WHERE status='running' OR (status='queued' AND dispatcher_id<>$1) FOR UPDATE",[this.dispatcher])).rows;
    for(const job of jobs){
     await db.query("UPDATE long_plan_attempts SET status='uncertain',error_code='service_interrupted',finished_at=now() WHERE job_id=$1 AND status='dispatching'",[job.id]);
@@ -41,25 +64,26 @@ export class LongPlanWorker {
     await db.query("UPDATE long_plan_jobs SET status='paused',error_code='service_interrupted',lease_token=NULL,lease_expires_at=NULL,revision=revision+1,updated_at=now() WHERE id=$1",[job.id]);
     await event(db,job.id,'recovered_without_model_retry',null,{previousStatus:job.status});
    }await db.query('COMMIT');
-  }catch(e){await db.query('ROLLBACK');throw e;}finally{if(locked)await db.query('SELECT pg_advisory_unlock(71931,1)');db.release();}
+   }catch(e){await db.query('ROLLBACK');throw e;}
+  });
  }
- kick(){if(this.stopped||this.running)return;this.running=this.drain().catch(()=>{/* Durable recovery remains available; never log provider input. */}).finally(()=>{this.running=null;if(!this.stopped){this.timer=setTimeout(()=>{void this.store.pool.query("SELECT 1 FROM long_plan_jobs WHERE status='queued' AND dispatcher_id=$1 LIMIT 1",[this.dispatcher]).then(r=>{if(r.rowCount)this.kick();}).catch(()=>{});},1500);this.timer.unref();}});}
+ kick(){if(this.stopped||this.running)return;
+  if(this.timer){clearTimeout(this.timer);this.timer=null;}
+  this.running=this.drain().catch(()=>{/* Durable recovery remains available; never log provider input. */}).finally(()=>{this.running=null;if(!this.stopped){this.timer=setTimeout(()=>{void this.store.pool.query("SELECT 1 FROM long_plan_jobs WHERE status='queued' AND dispatcher_id=$1 LIMIT 1",[this.dispatcher]).then(r=>{if(r.rowCount)this.kick();}).catch(()=>{});},1500);this.timer.unref();}});}
  cancel(id:string){if(this.active?.id===id)this.active.controller.abort();}
  async close(){this.stopped=true;if(this.timer)clearTimeout(this.timer);this.active?.controller.abort();await this.running;}
  async idle(){await this.running;}
  private async drain(){
-  const db=await this.store.pool.connect();let locked=false;
-  try{
-   locked=(await db.query<{ok:boolean}>('SELECT pg_try_advisory_lock(71931,1) AS ok')).rows[0].ok;
-   if(!locked)return;
-   while(!this.stopped){
+  await this.withDispatcher(async (_db,lost)=>{
+   while(!this.stopped&&!lost.aborted){
     const job=await transaction(this.store.pool,async client=>{
      const row=(await client.query<Job>("SELECT * FROM long_plan_jobs WHERE status='queued' AND dispatcher_id=$1 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",[this.dispatcher])).rows[0];
      if(!row)return null;
      return (await client.query<Job>("UPDATE long_plan_jobs SET status='running',lease_token=$2,lease_expires_at=now()+interval '15 minutes',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *",[row.id,randomUUID()])).rows[0];
     });if(!job)break;
     const controller=new AbortController();this.active={id:job.id,controller};
-    try{await this.execute(job,controller.signal);}catch(error){
+    if(this.stopped)controller.abort();
+    try{await this.execute(job,AbortSignal.any([controller.signal,lost]));}catch(error){
      await transaction(this.store.pool,async client=>{
       const current=(await client.query<Job>('SELECT * FROM long_plan_jobs WHERE id=$1 FOR UPDATE',[job.id])).rows[0];if(current?.lease_token!==job.lease_token)return;
       await client.query("UPDATE long_plan_jobs SET status='paused',error_code=$2,lease_token=NULL,lease_expires_at=NULL,revision=revision+1,updated_at=now() WHERE id=$1",[job.id,error instanceof PlanningError?error.code:'worker_interrupted']);
@@ -67,7 +91,7 @@ export class LongPlanWorker {
      });
     }finally{this.active=null;}
    }
-  }finally{if(locked)await db.query('SELECT pg_advisory_unlock(71931,1)');db.release();}
+  });
  }
  private async fence<T>(job:Job,work:(db:PoolClient)=>Promise<T>){return transaction(this.store.pool,async db=>{
   await lockProject(db,job.owner_id,job.project_id,job.requirement_version_id);
@@ -77,6 +101,7 @@ export class LongPlanWorker {
   return work(db);
  });}
  private async execute(job:Job,signal:AbortSignal){
+  if(signal.aborted)throw new PlanningError('job_cancelled');
   if(!this.ai||modelFingerprint(job.model_snapshot)!==modelFingerprint(modelSnapshot(this.ai)))throw new PlanningError('model_configuration_changed');
   const audit=inspectScheme(job.project_id,job.source_content,job.scheme_snapshot);
   if(audit.errors.length||audit.sourceHash!==job.source_hash||!supportsPromptVersion(job.prompt_version))throw new PlanningError('job_snapshot_invalid');

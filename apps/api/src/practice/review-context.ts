@@ -5,7 +5,7 @@ import {requirementGenerationIssue,requirementSegments} from '../requirement-con
 export class ReviewContextError extends Error {
   constructor(public status:number,public body:{error:string;[key:string]:unknown}){super(body.error);}
 }
-type Source={id:string;documentId:string;documentName:string;page:number|null;content:string;distance:number};
+type Source={id:string;documentId:string;documentName:string;page:number|null;content:string;distance:number;startOffset?:number|null;endOffset?:number|null};
 export type ReviewContext={schemaVersion:1;scope:'project'|'code_only';capturedAt:string;
   requirement:{id:string;version:number;content:string}|null;
   retrieval:{status:'not_requested'|'no_confirmed_requirement'|'not_configured'|'retrieved'|'no_matches';
@@ -27,7 +27,7 @@ export async function buildReviewContext(store:ProjectStore,ownerId:string,proje
   for(const segment of requirementSegments(current.content)){
     const hits=await retrieve(segment.content);
     context.retrieval.segments.push({part:segment.part,start:segment.start,end:segment.end,sourceIds:hits.map(hit=>hit.id)});
-    for(const hit of hits)if(!found.has(hit.id))found.set(hit.id,{id:hit.id,documentId:hit.document_id,documentName:hit.document_name,page:hit.page,content:hit.content,distance:hit.distance});
+    for(const hit of hits)if(!found.has(hit.id))found.set(hit.id,{id:hit.id,documentId:hit.document_id,documentName:hit.document_name,page:hit.page,content:hit.content,distance:hit.distance,...(hit.startOffset!=null&&hit.endOffset!=null?{startOffset:hit.startOffset,endOffset:hit.endOffset}:{})});
   }
   context.retrieval.sources=[...found.values()];context.retrieval.status=found.size?'retrieved':'no_matches';
   return context;

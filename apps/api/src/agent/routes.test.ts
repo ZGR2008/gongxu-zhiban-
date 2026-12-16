@@ -20,6 +20,24 @@ test('plan approval requires explicit human review before opening a transaction'
  assert.equal(connections,0);
 });
 
+test('progress is keyed to the authorized project and includes only persisted tool/step rows',async t=>{
+ const key='994e4c38-66d8-44d9-8a0f-31e96f07b26f',queries:string[]=[];
+ const pool={query:async(sql:string,values:unknown[])=>{
+  queries.push(sql);
+  if(sql.includes('request_key=$2')){assert.deepEqual(values,[project,key]);return {rows:[{id}]};}
+  if(sql.includes('FROM agent_runs'))return {rows:[{id,requestKey:key,status:'running'}]};
+  if(sql.includes('FROM agent_tool_calls'))return {rows:[{id:'call',stepId:'step',toolName:'knowledge_search',status:'running'}]};
+  return {rows:[{id:'step',stage:'knowledge_search',status:'running'}]};
+ }} as unknown as Pool;
+ const store={userBySession:async()=>({id:'owner'}),getProject:async(_user:string,p:string)=>p===project?{id:p}:null} as unknown as ProjectStore;
+ const app=Fastify();await registerAgentRoutes(app,store,pool);t.after(()=>app.close());
+ assert.equal((await app.inject({url:`/projects/${id}/agent/progress/${key}`,headers:auth})).statusCode,404);
+ assert.equal(queries.length,0);
+ const result=(await app.inject({url:`/projects/${project}/agent/progress/${key}`,headers:auth})).json().progress;
+ assert.equal(result.run.id,id);assert.equal(result.steps[0].tools[0].status,'running');
+ assert(queries.every(sql=>sql.startsWith('SELECT')));
+});
+
 test('missing embedding is recorded as skipped and never fakes a tool call', async t => {
   const writes:{sql:string; values:unknown[]}[]=[]; let plan:unknown; let modelInput='';
   const pool={query:async(sql:string,values:unknown[])=>{

@@ -10,7 +10,8 @@ const resetButton = document.querySelector('#reset-view');
 const status = document.querySelector('#motion-status');
 const speedButtons = [...document.querySelectorAll('[data-speed]')];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let paused = new URLSearchParams(location.search).has('embed'), speed = 1, elapsed = 0, previousTime = null, frame = null;
+const embedded = document.documentElement.dataset.embedded === 'true';
+let paused = embedded, speed = 1, elapsed = 0, previousTime = null, frame = null;
 let contextLost = false, disposed = false, drag = null, renderer;
 
 function setImmersive(value) {
@@ -45,7 +46,7 @@ if (renderer) initialize().catch(() => {
 async function initialize() {
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
-  canvas.setAttribute('aria-label', new URLSearchParams(location.search).has('embed')
+  canvas.setAttribute('aria-label', embedded
     ? '自动旋转星环。使用方向键调整视角，系统减少动态效果时显示静态画面。'
     : '旋转星环。拖动或使用方向键调整视角，使用下方按钮暂停、调整速度。');
   canvas.setAttribute('role', 'img');

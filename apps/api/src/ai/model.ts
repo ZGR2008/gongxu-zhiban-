@@ -1,7 +1,8 @@
+import {readProviderStream} from './provider-stream.js';
 import {withAbort} from './abortable.js';
 import {reserveCall,CallBudgetError} from '../teaching/quota.js';
 export type AiConfig = { baseUrl: string; apiKey: string; model: string; timeoutMs: number; maxOutputTokens?: number; reasoningEffort?: 'none' | 'low' | 'high' | 'max' };
-export type CompletionOptions={signal?:AbortSignal;captureIncomplete?:boolean};
+export type CompletionOptions={signal?:AbortSignal;captureIncomplete?:boolean;onText?:(delta:string)=>void|Promise<void>};
 export type ProviderUsage={inputTokens:number|null;outputTokens:number|null;totalTokens:number|null;cacheHitTokens:number|null;cacheMissTokens:number|null;reasoningTokens:number|null};
 export type ChatCompletion={content:string;usage:ProviderUsage;finishReason:string|null;durationMs:number};
 export type AiMessage = { role: 'system' | 'user' | 'assistant'; content: string };
@@ -61,12 +62,17 @@ export async function completeChatWithMetadata(config: AiConfig | undefined, mes
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
   const signal=options.signal?AbortSignal.any([controller.signal,options.signal]):controller.signal;
   let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
+  let recorded=false;
   try {
     const response = await withAbort(signal,()=>fetcher(`${config.baseUrl}/chat/completions`, {
       method: 'POST', redirect: 'error', signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify({ model: config.model, messages, temperature: 0.3, max_tokens: config.maxOutputTokens ?? 4096,
+        ...(options.onText ? {stream:true,stream_options:{include_usage:true}} : {}),
         ...(config.reasoningEffort ? { reasoning_effort: config.reasoningEffort } : {}) }),
+    }).then(received=>{
+      if(signal.aborted){void received.body?.cancel().catch(()=>{});signal.throwIfAborted();}
+      return received;
     }));
     if (!response.ok) {
       // Do not read or expose provider error bodies; they can contain sensitive data.
@@ -79,32 +85,54 @@ export async function completeChatWithMetadata(config: AiConfig | undefined, mes
     if (!response.body) throw new AiError('ai_provider_error');
     // Limit the provider response to avoid accepting unbounded bodies.
     reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (true) {
-      const { done, value } = await withAbort(signal,()=>reader!.read());
-      if (done) break;
-      total += value.byteLength;
-      if (total > 512_000) throw new AiError('ai_provider_error');
-      chunks.push(value);
+    const providerStreams=response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')??false;
+    let data:unknown;
+    if(options.onText && providerStreams){
+      data=await readProviderStream(reader,signal,options.onText);
+    }else{
+      const chunks:Uint8Array[]=[];
+      let total=0;
+      while(true){
+        const {done,value}=await withAbort(signal,()=>reader!.read());
+        if(done)break;
+        total+=value.byteLength;
+        if(total>512_000)throw new AiError('ai_provider_error');
+        chunks.push(value);
+      }
+      const bytes=new Uint8Array(total);
+      let offset=0;
+      for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+      data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     }
-    const bytes = new Uint8Array(total); let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    const data: unknown = JSON.parse(new TextDecoder().decode(bytes));
     const choice = (data as { choices?: { finish_reason?: string; message?: { content?: unknown } }[] })?.choices?.[0];
     if (choice?.finish_reason === 'length' && !options.captureIncomplete) throw new AiError('ai_output_truncated');
+    // Legacy compatible endpoints may omit finish_reason. An explicit
+    // filtered or tool-only answer must never be promoted to a saved draft.
+    if(choice?.finish_reason!=null&&!['stop','length'].includes(choice.finish_reason))throw new AiError('ai_provider_error');
     const content = choice?.message?.content;
-    if (typeof content !== 'string' || !content.trim() || content.length > 45_000) throw new AiError('ai_provider_error');
+    if (typeof content !== 'string' || !content.trim() || content.length > 45_000 || /[\u0000\ud800-\udfff]/u.test(content)) throw new AiError('ai_provider_error');
+    if(options.onText && !providerStreams){
+      await withAbort(signal,async()=>options.onText!(content));
+    }
+    signal.throwIfAborted();
     const rawReason=choice?.finish_reason;
     const finishReason=typeof rawReason==='string'&&['stop','length','content_filter','tool_calls','function_call'].includes(rawReason)?rawReason:null;
     const usage=providerUsage((data as {usage?:unknown})?.usage);
     await receipt?.finish('response_received',usage);
+    // The upstream response was received. A later disconnect still prevents
+    // publishing it to the caller, without overwriting the settled receipt.
+    recorded=true;
+    signal.throwIfAborted();
     return {content:content.trim(),usage,finishReason,durationMs:Math.max(0,Math.round(performance.now()-started))};
   } catch (error) {
-    await receipt?.finish('failed_or_uncertain').catch(()=>{});
+    const timeout=controller.signal.aborted || (options.signal?.aborted && options.signal.reason instanceof AiError && options.signal.reason.code==='ai_timeout');
+    if(!recorded)await receipt?.finish(timeout?'timed_out':options.signal?.aborted?'cancelled':'failed_or_uncertain').catch(()=>{});
+    if(timeout)throw new AiError('ai_timeout');
     if(options.signal?.aborted)throw new AiError('ai_cancelled');
-    if (controller.signal.aborted) throw new AiError('ai_timeout');
     if (error instanceof AiError) throw error;
     throw new AiError('ai_provider_error');
-  } finally { clearTimeout(timer);void reader?.cancel().catch(()=>{}); }
+  } finally {
+    clearTimeout(timer);
+    if(reader){void reader.cancel().catch(()=>{});reader.releaseLock();}
+  }
 }

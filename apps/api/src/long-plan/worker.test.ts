@@ -18,7 +18,7 @@ test('uncertain provider outcomes are never eligible for automatic retry',()=>{
  assert.deepEqual(failureDisposition(new AiError('ai_rate_limited')),{status:'rejected',code:'ai_rate_limited',automaticRetry:false});
 });
 test('durable adapter can retain truncated response and usage without weakening existing caller rejection',async()=>{
- const config={baseUrl:'https://example.test',apiKey:'REVIEW_PLACEHOLDER_575a8dfc08a84f40bc3b',model:'stub',timeoutMs:1000};
+ const config={baseUrl:'https://example.test',apiKey:'synthetic',model:'stub',timeoutMs:1000};
  const fetcher=(async()=>new Response(JSON.stringify({choices:[{finish_reason:'length',message:{content:'{"tasks":['}}],usage:{prompt_tokens:5,completion_tokens:2,total_tokens:7}}))) as typeof fetch;
  await assert.rejects(completeChatWithMetadata(config,[],fetcher),{code:'ai_output_truncated'});
  const result=await completeChatWithMetadata(config,[],fetcher,{captureIncomplete:true});

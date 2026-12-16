@@ -34,9 +34,10 @@
   background: #3a214d;
   color: #e5c9f9;
 }
+.plan-map-help { margin:var(--gx-space-3) 0 0; font-size:var(--gx-support-size); }
 .plan-map-scroll {
-  margin-top: 18px;
-  max-height: 480px;
+  margin-top: var(--gx-space-2);
+  max-height: min(538px, 70dvh);
   overflow: auto;
   border: 1px solid var(--gx-border);
   border-radius: 9px;
@@ -157,6 +158,6 @@
     gap: 12px;
   }
   .plan-map-scroll {
-    max-height: 400px;
+    max-height: min(538px, 65dvh);
   }
 }

@@ -3,8 +3,10 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', 'VITE_');
+  const buildDir = process.env.GONGXU_WEB_BUILD_DIR;
   return {
     plugins: [react()],
+    build: { target: ['chrome80', 'safari15'], ...(buildDir ? { outDir: buildDir, emptyOutDir: false } : {}) },
     server: {
       port: 5173,
       proxy: {

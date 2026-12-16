@@ -15,15 +15,7 @@
   padding: 48px 0 44px 44px;
 }
 
-.hero--cosmic .hero-kicker {
-  color: #bba5d4;
-  letter-spacing: 0.16em;
-}
 
-.hero--cosmic .hero-kicker > span {
-  background: var(--cosmic-cyan);
-  box-shadow: 0 0 12px rgb(0 229 255 / 42%);
-}
 
 .hero.hero--cosmic h2 {
   margin-top: 27px;

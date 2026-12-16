@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type CSSProperties, type ComponentType } from 'react';
+import { lazy,Suspense,useCallback, useEffect, useId, useRef, useState, type ReactNode, type CSSProperties, type ComponentType } from 'react';
+import {useToast} from './Toast';
+import {useEditGuard} from './EditGuard';
+import {codeLanguages,languageName,type CodeLanguage} from './code-languages';
 import { UiIcon } from './UiIcon';
 import './content-fallback.css';
 import type {TestCaseTotals} from './test-case-page';
@@ -17,31 +20,24 @@ function loadRenderer() {
 }
 
 export function CopyButton({ value, label = '复制内容' }: { value: string; label?: string }) {
-  const [feedback, setFeedback] = useState('');
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = setTimeout(() => setFeedback(''), 2500);
-    return () => clearTimeout(timer);
-  }, [feedback]);
+  const notify = useToast();
   return (
     <span className="copy-control">
       <button
         type="button"
         disabled={!value}
-        onClick={async () => {
+        onClick={async (event) => {
+          const dialog=event.currentTarget.closest('dialog');
           try {
             await navigator.clipboard.writeText(value);
-            setFeedback('已复制');
+            notify('已复制到剪贴板。','success',dialog);
           } catch {
-            setFeedback('复制失败，请手动选择文本');
+            notify('复制失败，请手动选择文本。','error',dialog);
           }
         }}
       >
         {label}
       </button>
-      <span role="status" aria-live="polite">
-        {feedback}
-      </span>
     </span>
   );
 }
@@ -208,18 +204,18 @@ export function MarkdownEditor({
   );
 }
 
+const CodeMirrorInput=lazy(()=>import('./CodeMirrorInput'));
+
 export function CodeEditor({
   value,
   onChange,
-  language,
+  language,disabled=false,
 }: {
   value: string;
   onChange: (value: string) => void;
   language: string;
+  disabled?: boolean;
 }) {
-  const input = useRef<HTMLTextAreaElement>(null);
-  const gutter = useRef<HTMLPreElement>(null);
-  const tabNavigation = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const [fontSize, setFontSize] = useState(12);
   const lines = value.split('\n').length;
@@ -231,7 +227,7 @@ export function CodeEditor({
       <div className="editing-toolbar">
         <span className="code-file-name">
           <UiIcon name="code" size={15} />
-          {language === 'typescript' ? 'review.ts' : 'review.js'}
+          review.{codeLanguages[language as CodeLanguage]?.extension??'txt'}
         </span>
         <div className="code-view-controls">
           <button
@@ -258,56 +254,16 @@ export function CodeEditor({
           <CopyButton value={value} label="复制代码" />
         </div>
       </div>
-      <div className="code-editing-area">
-        <div className="code-gutter" aria-hidden="true">
-          <pre ref={gutter}>{Array.from({ length: lines }, (_, index) => String(index + 1)).join('\n')}</pre>
-        </div>
-        <textarea
-          ref={input}
-          className="code-input"
-          id="code-input"
-          rows={15}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onScroll={(event) => {
-            if (gutter.current)
-              gutter.current.style.transform = `translateY(${-event.currentTarget.scrollTop}px)`;
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setExpanded(false);
-              tabNavigation.current = true;
-            } else if (event.key !== 'Tab') tabNavigation.current = false;
-            if (event.key === 'Tab' && tabNavigation.current) {
-              tabNavigation.current = false;
-              return;
-            }
-            // Keyboard indentation edits only the draft. No submitted code is executed.
-            if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-              const target = event.currentTarget;
-              const start = target.selectionStart,
-                end = target.selectionEnd;
-              const next = `${value.slice(0, start)}  ${value.slice(end)}`;
-              if (next.length <= 50000) {
-                event.preventDefault();
-                onChange(next);
-                requestAnimationFrame(() => input.current?.setSelectionRange(start + 2, start + 2));
-              }
-            }
-          }}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          maxLength={50000}
-          required
-          placeholder="粘贴 TypeScript 或 JavaScript 代码…"
-        />
+      <div className="code-editing-area cm-host">
+        <Suspense fallback={<textarea id="code-input" aria-label="代码内容" disabled={disabled} value={value} onChange={event=>onChange(event.target.value)} maxLength={50000}/>}>
+          <CodeMirrorInput value={value} onChange={onChange} language={language} disabled={disabled} onEscape={()=>setExpanded(false)}/>
+        </Suspense>
       </div>
       <div className="editor-meta">
         <span>
-          {language === 'typescript' ? 'TypeScript' : 'JavaScript'} · {lines} 行
+          {languageName(language)} · {lines} 行
         </span>
-        <span>Tab 缩进 · Esc 后 Tab 离开</span>
+        <span id="code-keyboard-help">Tab 缩进 · Esc 后按 Tab 离开 · Ctrl/Cmd+Z 撤销</span>
         <span>{value.length.toLocaleString('zh-CN')} / 50,000 字符</span>
       </div>
     </div>
@@ -318,7 +274,7 @@ export function ModuleGuide({ kind }: { kind: 'review' | 'agent' | 'knowledge' |
   const content = {
     review: {
       icon: 'code' as const,
-      title: '让代码，多一份可靠的检查',
+      title: '代码审查步骤',
       description: '提交代码后，诊断和建议会分开展示在这里。',
       steps: [
         ['语法诊断', '来自实际解析器的检测结果'],
@@ -328,7 +284,7 @@ export function ModuleGuide({ kind }: { kind: 'review' | 'agent' | 'knowledge' |
     },
     agent: {
       icon: 'agent' as const,
-      title: '一份计划，从真实需求出发',
+      title: '任务规划步骤',
       description: '确认需求后启动规划，查看实际工具调用与执行结果。',
       steps: [
         ['检索知识', '关联你的知识库资料与来源'],
@@ -338,7 +294,7 @@ export function ModuleGuide({ kind }: { kind: 'review' | 'agent' | 'knowledge' |
     },
     knowledge: {
       icon: 'knowledge' as const,
-      title: '让每个回答，都有迹可循',
+      title: '知识检索步骤',
       description: '检索后，相关原文、文档名称和页码会显示在这里。',
       steps: [
         ['导入资料', '支持 PDF、文本与 Markdown'],
@@ -348,7 +304,7 @@ export function ModuleGuide({ kind }: { kind: 'review' | 'agent' | 'knowledge' |
     },
     document: {
       icon: 'document' as const,
-      title: '把实践，沉淀为可交付的成果',
+      title: '文档编写步骤',
       description: '选择文档类型生成草稿，或打开已保存的文档。',
       steps: [
         ['生成草稿', '关联已确认需求及工程记录'],
@@ -362,7 +318,6 @@ export function ModuleGuide({ kind }: { kind: 'review' | 'agent' | 'knowledge' |
       <span className="module-guide-icon">
         <UiIcon name={content.icon} size={29} />
       </span>
-      <span className="eyebrow">YOUR NEXT STEP</span>
       <h3>{content.title}</h3>
       <p>{content.description}</p>
       <ol>
@@ -383,7 +338,14 @@ export function ModuleGuide({ kind }: { kind: 'review' | 'agent' | 'knowledge' |
 
 export function TestCaseCollection<
   T extends { id: string; title: string; category: string; result: string },
->({ items, summary, renderItem }: { items: T[]; summary:TestCaseTotals|null; renderItem: (item: T) => ReactNode }) {
+>({ items, summary, renderItem }: { items: T[]; summary:TestCaseTotals|null; renderItem: (item: T, expanded: boolean, toggle: () => void) => ReactNode }) {
+  const [active, setActive] = useState<string | null>(null);
+  const {protect} = useEditGuard();
+  const toggle = (id: string) => {
+    const change = () => setActive(active === id ? null : id);
+    if (active) protect(change, 'case:' + active);
+    else change();
+  };
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [result, setResult] = useState('all');
@@ -393,6 +355,7 @@ export function TestCaseCollection<
     (result === 'all' || item.result === result) &&
     item.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const visible = items.filter(matching).length;
+  const pinned = items.some(item => item.id === active && !matching(item));
   return (
     <div className="test-collection">
       <div className="test-summary">
@@ -450,6 +413,7 @@ export function TestCaseCollection<
       <p className="muted-text">
         本页显示 {visible} / {items.length} 条用例 · 搜索与筛选仅作用于本页，顶部统计覆盖完整需求版本
       </p>
+      {pinned && <p role="status" className="muted-text">打开的用例不在筛选结果内，收起后将隐藏。</p>}
       {!visible && (
         <div className="empty-state">
           <p>没有匹配的用例，请调整筛选条件。</p>
@@ -467,8 +431,8 @@ export function TestCaseCollection<
         </div>
       )}
       {items.map((item) => (
-        <div key={item.id} hidden={!matching(item)}>
-          {renderItem(item)}
+        <div key={item.id} hidden={!matching(item) && active !== item.id}>
+          {renderItem(item, active === item.id, () => toggle(item.id))}
         </div>
       ))}
     </div>

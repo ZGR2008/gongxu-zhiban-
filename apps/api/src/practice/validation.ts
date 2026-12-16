@@ -1,3 +1,4 @@
+import {parseModelJson} from '../ai/model-json.js';
 import ts from 'typescript';
 import { z } from 'zod';
 
@@ -38,7 +39,7 @@ const generatedSchema = z.object({ cases: z.array(testCaseSchema).min(3).max(30)
 export type GeneratedCase = z.infer<typeof testCaseSchema>;
 export function parseGeneratedCases(raw: string): GeneratedCase[] | null {
   try {
-    const result = generatedSchema.safeParse(JSON.parse(raw));
+    const result = generatedSchema.safeParse(parseModelJson(raw));
     if (!result.success) return null;
     const categories = new Set(result.data.cases.map(item => item.category));
     return categories.size === 3 ? result.data.cases : null;
