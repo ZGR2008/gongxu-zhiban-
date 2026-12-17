@@ -1,0 +1,696 @@
+{
+  "date": "2026-12-12",
+  "scope": "Local synthetic classroom preview. Each width/motion pair measured 20 named views. HTTP and console/page errors counted per pair. Height measures document height in CSS px, not speed.",
+  "runs": [
+    {
+      "viewport": [
+        1440,
+        900
+      ],
+      "motion": "no-preference",
+      "browser": "158.0.8127.108",
+      "responses": 325,
+      "pageAndHttpErrors": 0,
+      "externalRequests": 0,
+      "sourceSHA256": "6a09ea44a741be01427a686f04c4b588f1891088951219f9a0cd0bdd7778f748",
+      "views": [
+        {
+          "name": "login",
+          "height": 931,
+          "overflow": 0
+        },
+        {
+          "name": "register",
+          "height": 931,
+          "overflow": 0
+        },
+        {
+          "name": "dashboard",
+          "height": 1515,
+          "overflow": 0
+        },
+        {
+          "name": "projects",
+          "height": 1177,
+          "overflow": 0
+        },
+        {
+          "name": "missions",
+          "height": 1246,
+          "overflow": 0
+        },
+        {
+          "name": "knowledge",
+          "height": 1905,
+          "overflow": 0
+        },
+        {
+          "name": "runs",
+          "height": 1553,
+          "overflow": 0
+        },
+        {
+          "name": "delivery",
+          "height": 2119,
+          "overflow": 0
+        },
+        {
+          "name": "growth",
+          "height": 1641,
+          "overflow": 0
+        },
+        {
+          "name": "classroom",
+          "height": 1517,
+          "overflow": 0
+        },
+        {
+          "name": "teaching",
+          "height": 1763,
+          "overflow": 0
+        },
+        {
+          "name": "admin",
+          "height": 1028,
+          "overflow": 0
+        },
+        {
+          "name": "security",
+          "height": 1515,
+          "overflow": 0
+        },
+        {
+          "name": "overview",
+          "height": 1402,
+          "overflow": 0
+        },
+        {
+          "name": "requirements",
+          "height": 2772,
+          "overflow": 0
+        },
+        {
+          "name": "agent",
+          "height": 2999,
+          "overflow": 0
+        },
+        {
+          "name": "reviews",
+          "height": 1297,
+          "overflow": 0
+        },
+        {
+          "name": "tests",
+          "height": 1694,
+          "overflow": 0
+        },
+        {
+          "name": "documents",
+          "height": 1498,
+          "overflow": 0
+        },
+        {
+          "name": "orbit",
+          "height": 963,
+          "overflow": 0
+        }
+      ],
+      "testsBeforePx": 5328,
+      "beforeSourceSHA256": "d660bfc77b35d7288f2c637c89ae900b06c0dcb26b50bc0a4a66fcd342fd20f6"
+    },
+    {
+      "viewport": [
+        1440,
+        900
+      ],
+      "motion": "reduce",
+      "browser": "158.0.8127.108",
+      "responses": 325,
+      "pageAndHttpErrors": 0,
+      "externalRequests": 0,
+      "sourceSHA256": "431211418de7fbe4bf75cbbd4b4cdf00c8d0f75223dedc44a584e89410c3b4bb",
+      "views": [
+        {
+          "name": "login",
+          "height": 931,
+          "overflow": 0
+        },
+        {
+          "name": "register",
+          "height": 931,
+          "overflow": 0
+        },
+        {
+          "name": "dashboard",
+          "height": 1515,
+          "overflow": 0
+        },
+        {
+          "name": "projects",
+          "height": 1177,
+          "overflow": 0
+        },
+        {
+          "name": "missions",
+          "height": 1246,
+          "overflow": 0
+        },
+        {
+          "name": "knowledge",
+          "height": 1905,
+          "overflow": 0
+        },
+        {
+          "name": "runs",
+          "height": 1553,
+          "overflow": 0
+        },
+        {
+          "name": "delivery",
+          "height": 2119,
+          "overflow": 0
+        },
+        {
+          "name": "growth",
+          "height": 1641,
+          "overflow": 0
+        },
+        {
+          "name": "classroom",
+          "height": 1517,
+          "overflow": 0
+        },
+        {
+          "name": "teaching",
+          "height": 1763,
+          "overflow": 0
+        },
+        {
+          "name": "admin",
+          "height": 1028,
+          "overflow": 0
+        },
+        {
+          "name": "security",
+          "height": 1515,
+          "overflow": 0
+        },
+        {
+          "name": "overview",
+          "height": 1402,
+          "overflow": 0
+        },
+        {
+          "name": "requirements",
+          "height": 2772,
+          "overflow": 0
+        },
+        {
+          "name": "agent",
+          "height": 2999,
+          "overflow": 0
+        },
+        {
+          "name": "reviews",
+          "height": 1297,
+          "overflow": 0
+        },
+        {
+          "name": "tests",
+          "height": 1694,
+          "overflow": 0
+        },
+        {
+          "name": "documents",
+          "height": 1498,
+          "overflow": 0
+        },
+        {
+          "name": "orbit",
+          "height": 963,
+          "overflow": 0
+        }
+      ]
+    },
+    {
+      "viewport": [
+        1280,
+        800
+      ],
+      "motion": "no-preference",
+      "browser": "158.0.8127.108",
+      "responses": 324,
+      "pageAndHttpErrors": 0,
+      "externalRequests": 0,
+      "sourceSHA256": "94f87c5f5abd49aace6cb93e1c5d568f6dc5b2c84e0171277afd31213683b468",
+      "views": [
+        {
+          "name": "login",
+          "height": 831,
+          "overflow": 0
+        },
+        {
+          "name": "register",
+          "height": 831,
+          "overflow": 0
+        },
+        {
+          "name": "dashboard",
+          "height": 1515,
+          "overflow": 0
+        },
+        {
+          "name": "projects",
+          "height": 1177,
+          "overflow": 0
+        },
+        {
+          "name": "missions",
+          "height": 1246,
+          "overflow": 0
+        },
+        {
+          "name": "knowledge",
+          "height": 1932,
+          "overflow": 0
+        },
+        {
+          "name": "runs",
+          "height": 1553,
+          "overflow": 0
+        },
+        {
+          "name": "delivery",
+          "height": 2119,
+          "overflow": 0
+        },
+        {
+          "name": "growth",
+          "height": 1638,
+          "overflow": 0
+        },
+        {
+          "name": "classroom",
+          "height": 1517,
+          "overflow": 0
+        },
+        {
+          "name": "teaching",
+          "height": 1763,
+          "overflow": 0
+        },
+        {
+          "name": "admin",
+          "height": 1028,
+          "overflow": 0
+        },
+        {
+          "name": "security",
+          "height": 1515,
+          "overflow": 0
+        },
+        {
+          "name": "overview",
+          "height": 1412,
+          "overflow": 0
+        },
+        {
+          "name": "requirements",
+          "height": 2768,
+          "overflow": 0
+        },
+        {
+          "name": "agent",
+          "height": 2995,
+          "overflow": 0
+        },
+        {
+          "name": "reviews",
+          "height": 1293,
+          "overflow": 0
+        },
+        {
+          "name": "tests",
+          "height": 1690,
+          "overflow": 0
+        },
+        {
+          "name": "documents",
+          "height": 1494,
+          "overflow": 0
+        },
+        {
+          "name": "orbit",
+          "height": 899,
+          "overflow": 0
+        }
+      ],
+      "testsBeforePx": 5324,
+      "beforeSourceSHA256": "bfb1375a59d8e0b60f8de043426df59af4a7038f756431946595ed0404ae137b"
+    },
+    {
+      "viewport": [
+        1280,
+        800
+      ],
+      "motion": "reduce",
+      "browser": "158.0.8127.108",
+      "responses": 324,
+      "pageAndHttpErrors": 0,
+      "externalRequests": 0,
+      "sourceSHA256": "752ddcbba086a9e9e6870259f86b20dea4b9965de533b27504d26db768a333d6",
+      "views": [
+        {
+          "name": "login",
+          "height": 831,
+          "overflow": 0
+        },
+        {
+          "name": "register",
+          "height": 831,
+          "overflow": 0
+        },
+        {
+          "name": "dashboard",
+          "height": 1515,
+          "overflow": 0
+        },
+        {
+          "name": "projects",
+          "height": 1177,
+          "overflow": 0
+        },
+        {
+          "name": "missions",
+          "height": 1246,
+          "overflow": 0
+        },
+        {
+          "name": "knowledge",
+          "height": 1932,
+          "overflow": 0
+        },
+        {
+          "name": "runs",
+          "height": 1553,
+          "overflow": 0
+        },
+        {
+          "name": "delivery",
+          "height": 2119,
+          "overflow": 0
+        },
+        {
+          "name": "growth",
+          "height": 1638,
+          "overflow": 0
+        },
+        {
+          "name": "classroom",
+          "height": 1517,
+          "overflow": 0
+        },
+        {
+          "name": "teaching",
+          "height": 1763,
+          "overflow": 0
+        },
+        {
+          "name": "admin",
+          "height": 1028,
+          "overflow": 0
+        },
+        {
+          "name": "security",
+          "height": 1515,
+          "overflow": 0
+        },
+        {
+          "name": "overview",
+          "height": 1412,
+          "overflow": 0
+        },
+        {
+          "name": "requirements",
+          "height": 2768,
+          "overflow": 0
+        },
+        {
+          "name": "agent",
+          "height": 2995,
+          "overflow": 0
+        },
+        {
+          "name": "reviews",
+          "height": 1293,
+          "overflow": 0
+        },
+        {
+          "name": "tests",
+          "height": 1690,
+          "overflow": 0
+        },
+        {
+          "name": "documents",
+          "height": 1494,
+          "overflow": 0
+        },
+        {
+          "name": "orbit",
+          "height": 899,
+          "overflow": 0
+        }
+      ]
+    },
+    {
+      "viewport": [
+        390,
+        844
+      ],
+      "motion": "no-preference",
+      "browser": "158.0.8127.108",
+      "responses": 324,
+      "pageAndHttpErrors": 0,
+      "externalRequests": 0,
+      "sourceSHA256": "fe43398b6079c1b73c6df947bf3d91835e8712f8921b00c6206a6b4aac27148c",
+      "views": [
+        {
+          "name": "login",
+          "height": 875,
+          "overflow": 0
+        },
+        {
+          "name": "register",
+          "height": 875,
+          "overflow": 0
+        },
+        {
+          "name": "dashboard",
+          "height": 2007,
+          "overflow": 0
+        },
+        {
+          "name": "projects",
+          "height": 1404,
+          "overflow": 0
+        },
+        {
+          "name": "missions",
+          "height": 2315,
+          "overflow": 0
+        },
+        {
+          "name": "knowledge",
+          "height": 3289,
+          "overflow": 0
+        },
+        {
+          "name": "runs",
+          "height": 2200,
+          "overflow": 0
+        },
+        {
+          "name": "delivery",
+          "height": 3388,
+          "overflow": 0
+        },
+        {
+          "name": "growth",
+          "height": 2131,
+          "overflow": 0
+        },
+        {
+          "name": "classroom",
+          "height": 2005,
+          "overflow": 0
+        },
+        {
+          "name": "teaching",
+          "height": 2444,
+          "overflow": 0
+        },
+        {
+          "name": "admin",
+          "height": 1907,
+          "overflow": 0
+        },
+        {
+          "name": "security",
+          "height": 2376,
+          "overflow": 0
+        },
+        {
+          "name": "overview",
+          "height": 2415,
+          "overflow": 0
+        },
+        {
+          "name": "requirements",
+          "height": 4001,
+          "overflow": 0
+        },
+        {
+          "name": "agent",
+          "height": 4444,
+          "overflow": 0
+        },
+        {
+          "name": "reviews",
+          "height": 1520,
+          "overflow": 0
+        },
+        {
+          "name": "tests",
+          "height": 2563,
+          "overflow": 0
+        },
+        {
+          "name": "documents",
+          "height": 2591,
+          "overflow": 0
+        },
+        {
+          "name": "orbit",
+          "height": 844,
+          "overflow": 0
+        }
+      ],
+      "testsBeforePx": 6674,
+      "beforeSourceSHA256": "76bfb7a454992a19211de49c870edf3794c875edbd6d4a2f61191fc7f8739d9a"
+    },
+    {
+      "viewport": [
+        390,
+        844
+      ],
+      "motion": "reduce",
+      "browser": "158.0.8127.108",
+      "responses": 324,
+      "pageAndHttpErrors": 0,
+      "externalRequests": 0,
+      "sourceSHA256": "fd66b416c46a3412cee44f36ee7d698c07c722de5a1d8754bdd5f5dd0fd7cc06",
+      "views": [
+        {
+          "name": "login",
+          "height": 875,
+          "overflow": 0
+        },
+        {
+          "name": "register",
+          "height": 875,
+          "overflow": 0
+        },
+        {
+          "name": "dashboard",
+          "height": 2007,
+          "overflow": 0
+        },
+        {
+          "name": "projects",
+          "height": 1404,
+          "overflow": 0
+        },
+        {
+          "name": "missions",
+          "height": 2315,
+          "overflow": 0
+        },
+        {
+          "name": "knowledge",
+          "height": 3289,
+          "overflow": 0
+        },
+        {
+          "name": "runs",
+          "height": 2200,
+          "overflow": 0
+        },
+        {
+          "name": "delivery",
+          "height": 3388,
+          "overflow": 0
+        },
+        {
+          "name": "growth",
+          "height": 2131,
+          "overflow": 0
+        },
+        {
+          "name": "classroom",
+          "height": 2005,
+          "overflow": 0
+        },
+        {
+          "name": "teaching",
+          "height": 2444,
+          "overflow": 0
+        },
+        {
+          "name": "admin",
+          "height": 1907,
+          "overflow": 0
+        },
+        {
+          "name": "security",
+          "height": 2376,
+          "overflow": 0
+        },
+        {
+          "name": "overview",
+          "height": 2415,
+          "overflow": 0
+        },
+        {
+          "name": "requirements",
+          "height": 4001,
+          "overflow": 0
+        },
+        {
+          "name": "agent",
+          "height": 4444,
+          "overflow": 0
+        },
+        {
+          "name": "reviews",
+          "height": 1520,
+          "overflow": 0
+        },
+        {
+          "name": "tests",
+          "height": 2563,
+          "overflow": 0
+        },
+        {
+          "name": "documents",
+          "height": 2591,
+          "overflow": 0
+        },
+        {
+          "name": "orbit",
+          "height": 844,
+          "overflow": 0
+        }
+      ]
+    }
+  ]
+}

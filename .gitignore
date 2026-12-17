@@ -36,3 +36,6 @@ test-results/
 /backups/
 /_backup/
 /_audits/
+
+# 本机运行状态（不随源码发布）。
+/apps/api/.codex-runtime.json
